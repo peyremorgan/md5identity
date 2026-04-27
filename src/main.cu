@@ -156,6 +156,12 @@ int main(int argc, char** argv) {
     std::string best_input_line = "<none>";
     std::string best_hash_line = "<none>";
 
+    const std::size_t vram_bytes = 2u * candidate_count * sizeof(Candidate);
+    const double vram_mib = static_cast<double>(vram_bytes) / (1024.0 * 1024.0);
+    std::cout << "Candidates: " << candidate_count << "\n"
+              << "VRAM estimate: " << vram_mib << " MiB\n"
+              << std::flush;
+
     auto write_status_block = [&](unsigned int difficulty_value, double elapsed_seconds,
                                   const char* status_text) {
         if (status_block_written) {
@@ -171,6 +177,8 @@ int main(int argc, char** argv) {
 
         status_block_written = true;
     };
+
+    write_status_block(static_cast<unsigned int>(difficulty_floor), 0.0, "starting...");
 
     for (std::size_t pass = 0;
          !g_stop_requested && (!has_iteration_limit || pass < outer_iterations);

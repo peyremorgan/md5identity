@@ -14,7 +14,7 @@
 
 namespace {
 
-constexpr int kSelfIterations = 1000;
+constexpr int kSelfIterations = 1 << 16;
 
 struct Md5Vector {
     std::string text;

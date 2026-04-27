@@ -2,7 +2,7 @@
 
 namespace {
 
-constexpr int kSelfIterations = 1000;
+constexpr int kSelfIterations = 1 << 16;
 
 __device__ __forceinline__ std::uint32_t byte_swap32(std::uint32_t value) {
     return ((value & 0x000000ffu) << 24) | ((value & 0x0000ff00u) << 8) |
