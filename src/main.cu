@@ -16,7 +16,7 @@ namespace {
 
 constexpr std::size_t kDefaultCandidateCount = 1u << 20;
 constexpr int kThreadsPerBlock = 256;
-constexpr unsigned int kDefaultDifficulty = 4u;
+constexpr unsigned int kDefaultDifficulty = 16u;
 constexpr const char* kVersionString = "md5sieve dev";
 
 void print_usage(const char* program_name) {
