@@ -96,4 +96,7 @@ inline bool candidate_is_match(const Candidate& value) {
     return common_leading_bits(value) >= static_cast<unsigned char>(value.difficulty);
 }
 
+// Hashes each candidate on GPU with iterative self-chaining and threshold early
+// exit. On each iteration, if the score is below difficulty, the digest becomes
+// the next input text. Stops when score >= difficulty or max iterations reached.
 __global__ void md5_kernel(const Candidate* input, Candidate* output, std::size_t count);

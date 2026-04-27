@@ -2,6 +2,8 @@
 
 namespace {
 
+constexpr int kSelfIterations = 1000;
+
 __device__ __forceinline__ std::uint32_t byte_swap32(std::uint32_t value) {
     return ((value & 0x000000ffu) << 24) | ((value & 0x0000ff00u) << 8) |
            ((value & 0x00ff0000u) >> 8) | ((value & 0xff000000u) >> 24);
@@ -101,12 +103,19 @@ __device__ __forceinline__ std::uint32_t common_leading_bits_128(const std::uint
     return 128u;
 }
 
-__device__ __forceinline__ Candidate md5_digest_fixed32(const Candidate& candidate) {
+__device__ __forceinline__ void copy_bytes_32(char* dst, const char* src) {
+#pragma unroll
+    for (int idx = 0; idx < 32; ++idx) {
+        dst[idx] = src[idx];
+    }
+}
+
+__device__ __forceinline__ std::uint32_t md5_digest_fixed32(const char* text, char* hash_out) {
     std::uint32_t words[16];
 
 #pragma unroll
     for (int word_index = 0; word_index < 8; ++word_index) {
-        words[word_index] = load_word_le(candidate.text, word_index * 4);
+        words[word_index] = load_word_le(text, word_index * 4);
     }
 
     words[8] = 0x00000080u;
@@ -169,28 +178,19 @@ __device__ __forceinline__ Candidate md5_digest_fixed32(const Candidate& candida
     };
 
     const std::uint32_t text_be[4] = {
-        hex_word_be(candidate.text +  0),
-        hex_word_be(candidate.text +  8),
-        hex_word_be(candidate.text + 16),
-        hex_word_be(candidate.text + 24),
+        hex_word_be(text +  0),
+        hex_word_be(text +  8),
+        hex_word_be(text + 16),
+        hex_word_be(text + 24),
     };
 
     const std::uint32_t matching = common_leading_bits_128(text_be, hash_be);
 
-    Candidate output = candidate;
-    write_hex_word(output.hash +  0, hash_be[0]);
-    write_hex_word(output.hash +  8, hash_be[1]);
-    write_hex_word(output.hash + 16, hash_be[2]);
-    write_hex_word(output.hash + 24, hash_be[3]);
-
-    // Treat the stored difficulty as unsigned to avoid sign-extension on a
-    // signed `char`. Only raise the score; never lower the input's floor.
-    const std::uint32_t prior = static_cast<std::uint32_t>(
-        static_cast<std::uint8_t>(output.difficulty));
-    if (matching > prior) {
-        output.difficulty = static_cast<char>(matching);
-    }
-    return output;
+    write_hex_word(hash_out +  0, hash_be[0]);
+    write_hex_word(hash_out +  8, hash_be[1]);
+    write_hex_word(hash_out + 16, hash_be[2]);
+    write_hex_word(hash_out + 24, hash_be[3]);
+    return matching;
 }
 
 }  // namespace
@@ -200,6 +200,39 @@ __global__ void md5_kernel(const Candidate* input, Candidate* output, std::size_
     std::size_t stride = static_cast<std::size_t>(blockDim.x) * gridDim.x;
 
     for (std::size_t i = index; i < count; i += stride) {
-        output[i] = md5_digest_fixed32(input[i]);
+        const Candidate seed = input[i];
+        const std::uint32_t floor =
+            static_cast<std::uint32_t>(static_cast<std::uint8_t>(seed.difficulty));
+
+        char text_a[32];
+        char text_b[32];
+        copy_bytes_32(text_a, seed.text);
+
+        char* text_ptr = text_a;
+        char* hash_ptr = text_b;
+
+        std::uint32_t achieved = floor;
+        bool solved = false;
+
+        for (int iteration = 0; iteration < kSelfIterations; ++iteration) {
+            const std::uint32_t matching = md5_digest_fixed32(text_ptr, hash_ptr);
+            if (matching >= floor) {
+                achieved = matching;
+                solved = true;
+                break;
+            }
+
+            if (iteration + 1 < kSelfIterations) {
+                char* tmp = text_ptr;
+                text_ptr = hash_ptr;
+                hash_ptr = tmp;
+            }
+        }
+
+        Candidate result = seed;
+        copy_bytes_32(result.text, text_ptr);
+        copy_bytes_32(result.hash, hash_ptr);
+        result.difficulty = static_cast<char>(solved ? achieved : floor);
+        output[i] = result;
     }
 }

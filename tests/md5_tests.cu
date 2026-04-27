@@ -14,6 +14,8 @@
 
 namespace {
 
+constexpr int kSelfIterations = 1000;
+
 struct Md5Vector {
     std::string text;
     std::string digest_hex;
@@ -56,6 +58,32 @@ std::uint32_t kernel_common_leading_bits(const Candidate& value) {
         }
     }
     return 128u;
+}
+
+Candidate simulate_iterative_kernel(const Candidate& seed) {
+    const std::uint32_t floor = static_cast<std::uint32_t>(
+        static_cast<std::uint8_t>(seed.difficulty));
+
+    Candidate state = seed;
+    for (int iteration = 0; iteration < kSelfIterations; ++iteration) {
+        Candidate digest = md5_reference::md5_digest(state);
+        const std::uint32_t matching = kernel_common_leading_bits(digest);
+
+        if (matching >= floor) {
+            digest.difficulty = static_cast<char>(matching);
+            return digest;
+        }
+
+        if (iteration + 1 < kSelfIterations) {
+            state = input_candidate_from_string32(hash_to_hex32(digest));
+            state.difficulty = seed.difficulty;
+        } else {
+            digest.difficulty = seed.difficulty;
+            return digest;
+        }
+    }
+
+    return seed;
 }
 
 }  // namespace
@@ -158,38 +186,42 @@ int main() {
         make_sequential_candidate(0x123456789abcdef3ULL),
     };
 
-    gpu_inputs[0].difficulty = 3;
-    gpu_inputs[1].difficulty = 7;
-    // Saturated floor: difficulty already at the maximum must be preserved
-    // verbatim regardless of how many leading bits the hash happens to share.
+    gpu_inputs[0].difficulty = static_cast<char>(0);
+    gpu_inputs[1].difficulty = static_cast<char>(4);
     gpu_inputs[2].difficulty = static_cast<char>(128);
+    gpu_inputs[3].difficulty = static_cast<char>(7);
+    gpu_inputs[4].difficulty = static_cast<char>(32);
+    gpu_inputs[5].difficulty = static_cast<char>(1);
+    gpu_inputs[6].difficulty = static_cast<char>(16);
+    gpu_inputs[7].difficulty = static_cast<char>(8);
+    gpu_inputs[8].difficulty = static_cast<char>(64);
+    gpu_inputs[9].difficulty = static_cast<char>(5);
+    gpu_inputs[10].difficulty = static_cast<char>(24);
+    gpu_inputs[11].difficulty = static_cast<char>(2);
+    gpu_inputs[12].difficulty = static_cast<char>(48);
 
     const Md5RunResult gpu_result = run_md5_kernel(gpu_inputs, 256);
     ok &= check(gpu_result.digests.size() == gpu_inputs.size(), "GPU digest vector size mismatch");
     ok &= check(gpu_result.elapsed_seconds >= 0.0, "GPU elapsed time should be non-negative");
 
     for (std::size_t index = 0; index < gpu_inputs.size(); ++index) {
-        const Candidate expected = md5_reference::md5_digest(gpu_inputs[index]);
+        const Candidate expected = simulate_iterative_kernel(gpu_inputs[index]);
         ok &= check(same_hash(expected, gpu_result.digests[index]),
                     "GPU digest mismatch at index " + std::to_string(index) +
                         " payload=" + input_candidate_to_string32(gpu_inputs[index]) +
                         " expected=" + hash_to_hex32(expected) +
                         " actual=" + hash_to_hex32(gpu_result.digests[index]));
         ok &= check(input_candidate_to_string32(gpu_result.digests[index]) ==
-                        input_candidate_to_string32(gpu_inputs[index]),
+                        input_candidate_to_string32(expected),
                     "GPU output text mismatch at index " + std::to_string(index));
-        const std::uint32_t score = kernel_common_leading_bits(gpu_result.digests[index]);
-        const std::uint32_t input_floor = static_cast<std::uint8_t>(gpu_inputs[index].difficulty);
-        const std::uint32_t expected_difficulty = score > input_floor ? score : input_floor;
+        const std::uint32_t expected_difficulty =
+            static_cast<std::uint32_t>(static_cast<std::uint8_t>(expected.difficulty));
         const std::uint32_t actual_difficulty =
             static_cast<std::uint8_t>(gpu_result.digests[index].difficulty);
         ok &= check(actual_difficulty == expected_difficulty,
                     "GPU output difficulty mismatch at index " + std::to_string(index) +
                         " expected=" + std::to_string(expected_difficulty) +
                         " actual=" + std::to_string(actual_difficulty));
-        ok &= check(actual_difficulty >= input_floor,
-                    "GPU output difficulty regressed below input floor at index " +
-                        std::to_string(index));
     }
 
     const Md5RunResult empty_result = run_md5_kernel({}, 256);
