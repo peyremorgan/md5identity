@@ -77,6 +77,28 @@ int main() {
     ok &= check(input_candidate_to_string32(generated) == "00000000000000001234abcd55aaeeff",
                 "Sequential candidate formatting mismatch");
 
+    Candidate all_zero_match{};
+    all_zero_match.difficulty = static_cast<char>(128);
+    const Candidate all_zero_hash = hash_from_hex32("00000000000000000000000000000000");
+    std::memcpy(all_zero_match.hash, all_zero_hash.hash, sizeof(all_zero_match.hash));
+    ok &= check(common_leading_bits(all_zero_match) == 128u,
+                "Common leading bits should be 128 for identical zero bytes");
+    ok &= check(candidate_is_match(all_zero_match),
+                "All-zero candidate should satisfy difficulty 128");
+
+    Candidate three_bit_match{};
+    three_bit_match.difficulty = static_cast<char>(3);
+    std::memset(three_bit_match.text, 0, sizeof(three_bit_match.text));
+    const Candidate three_bit_hash = hash_from_hex32("10000000000000000000000000000000");
+    std::memcpy(three_bit_match.hash, three_bit_hash.hash, sizeof(three_bit_match.hash));
+    ok &= check(common_leading_bits(three_bit_match) == 3u,
+                "Common leading bits should stop at the first differing bit");
+    ok &= check(candidate_is_match(three_bit_match),
+                "Three-bit prefix should satisfy difficulty 3");
+    three_bit_match.difficulty = static_cast<char>(4);
+    ok &= check(!candidate_is_match(three_bit_match),
+                "Three-bit prefix should not satisfy difficulty 4");
+
     std::vector<Candidate> gpu_inputs = {
         candidate_from_text("00000000000000000000000000000000"),
         candidate_from_text("00000000000000000000000000000001"),
