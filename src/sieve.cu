@@ -232,7 +232,7 @@ __global__ void md5_kernel(const Candidate* input, Candidate* output, std::size_
         Candidate result = seed;
         copy_bytes_32(result.text, text_ptr);
         copy_bytes_32(result.hash, hash_ptr);
-        result.difficulty = static_cast<char>(solved ? achieved : floor);
+        result.difficulty = static_cast<char>(solved ? achieved : 0u);
         output[i] = result;
     }
 }

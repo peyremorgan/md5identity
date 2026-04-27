@@ -129,6 +129,7 @@ int main(int argc, char** argv) {
     }
 
     std::uint8_t difficulty_floor = static_cast<std::uint8_t>(difficulty);
+    const std::vector<Candidate> initial_input = host_input;
     double total_elapsed_seconds = 0.0;
 
     for (int pass = 0; pass < kOuterCpuPasses; ++pass) {
@@ -152,15 +153,21 @@ int main(int argc, char** argv) {
             break;
         }
 
+        const bool pass_succeeded = max_result.difficulty > 0u;
         const Candidate& best = host_output[max_result.index];
         std::cout << "Max difficulty: " << static_cast<unsigned int>(max_result.difficulty)
-                  << " (index " << max_result.index << ")\n";
+                  << " (index " << max_result.index << ")"
+                  << (pass_succeeded ? "" : " [no solution]") << "\n";
         std::cout << "Best input text: " << input_candidate_to_string32(best) << "\n";
         std::cout << "Best hash: " << hash_to_hex32(best) << "\n";
 
         if (pass + 1 < kOuterCpuPasses) {
-            difficulty_floor = next_difficulty_floor(max_result.difficulty);
-            host_input = run_result.digests;
+            if (pass_succeeded) {
+                difficulty_floor = next_difficulty_floor(max_result.difficulty);
+                host_input = run_result.digests;
+            } else {
+                host_input = initial_input;
+            }
             set_all_candidate_difficulties(host_input, difficulty_floor);
         }
     }

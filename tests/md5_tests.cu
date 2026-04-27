@@ -78,7 +78,7 @@ Candidate simulate_iterative_kernel(const Candidate& seed) {
             state = input_candidate_from_string32(hash_to_hex32(digest));
             state.difficulty = seed.difficulty;
         } else {
-            digest.difficulty = seed.difficulty;
+            digest.difficulty = static_cast<char>(0);
             return digest;
         }
     }
