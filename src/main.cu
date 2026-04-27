@@ -158,8 +158,8 @@ int main(int argc, char** argv) {
                   << static_cast<unsigned int>(pass_succeeded ? max_result.difficulty
                                                               : difficulty_floor)
                   << "\n";
-        std::cout << "Best input text: " << input_candidate_to_string32(best) << "\n";
-        std::cout << "Best hash: " << hash_to_hex32(best) << "\n";
+        std::cout << "Best input: " << input_candidate_to_string32(best) << "\n";
+        std::cout << "Best hash:  " << hash_to_hex32(best) << "\n";
 
         if (pass + 1 < kOuterCpuPasses) {
             if (pass_succeeded) {
