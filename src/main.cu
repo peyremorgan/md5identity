@@ -8,6 +8,7 @@
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -151,7 +152,10 @@ int main(int argc, char** argv) {
     }
 
     const std::size_t candidate_count = static_cast<std::size_t>(1) << candidate_exponent;
-    std::vector<Candidate> host_input(candidate_count);
+    Md5Runner runner(candidate_count, kThreadsPerBlock);
+
+    // Pinned-memory view used as the kernel's persistent scratch input.
+    Candidate* const host_input = runner.host_input();
 
     std::uint64_t value = offset;
     for (std::size_t i = 0; i < candidate_count; ++i, ++value) {
@@ -160,7 +164,7 @@ int main(int argc, char** argv) {
     }
 
     std::uint8_t difficulty_floor = static_cast<std::uint8_t>(difficulty);
-    const std::vector<Candidate> initial_input = host_input;
+    std::vector<Candidate> initial_input(host_input, host_input + candidate_count);
     double total_elapsed_seconds = 0.0;
     constexpr int kStatusLineCount = 5;
     bool status_block_written = false;
@@ -200,15 +204,16 @@ int main(int argc, char** argv) {
     for (std::size_t pass = 0;
          !g_stop_requested && (!has_iteration_limit || pass < outer_iterations);
          ++pass) {
-        Md5RunResult run_result = run_md5_kernel(host_input, kThreadsPerBlock);
-        const std::vector<Candidate>& host_output = run_result.digests;
-        total_elapsed_seconds += run_result.elapsed_seconds;
+        const double elapsed_seconds = runner.run(candidate_count);
+        const Candidate* const host_output = runner.host_output();
+        total_elapsed_seconds += elapsed_seconds;
 
-        const MaxDifficultyResult max_result = find_max_difficulty_candidate(host_output);
+        const MaxDifficultyResult max_result =
+            find_max_difficulty_candidate(host_output, candidate_count);
 
         if (!max_result.found) {
             write_status_block(static_cast<unsigned int>(difficulty_floor),
-                               run_result.elapsed_seconds);
+                               elapsed_seconds);
             break;
         }
 
@@ -221,18 +226,20 @@ int main(int argc, char** argv) {
 
         write_status_block(
             static_cast<unsigned int>(pass_succeeded ? max_result.difficulty : difficulty_floor),
-            run_result.elapsed_seconds);
+            elapsed_seconds);
 
         const bool has_next_iteration =
             !g_stop_requested && (!has_iteration_limit || (pass + 1) < outer_iterations);
         if (has_next_iteration) {
             if (pass_succeeded) {
                 difficulty_floor = next_difficulty_floor(max_result.difficulty);
-                host_input = run_result.digests;
+                std::memcpy(host_input, host_output,
+                            candidate_count * sizeof(Candidate));
             } else {
-                host_input = initial_input;
+                std::memcpy(host_input, initial_input.data(),
+                            candidate_count * sizeof(Candidate));
             }
-            set_all_candidate_difficulties(host_input, difficulty_floor);
+            set_all_candidate_difficulties(host_input, candidate_count, difficulty_floor);
         }
     }
 
