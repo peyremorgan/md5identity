@@ -18,7 +18,7 @@ struct Md5Vector {
     std::string digest_hex;
 };
 
-InputCandidate candidate_from_text(std::string_view text) {
+Candidate candidate_from_text(std::string_view text) {
     return input_candidate_from_string32(std::string(text));
 }
 
@@ -43,9 +43,9 @@ int main() {
     };
 
     for (const Md5Vector& vector : reference_vectors) {
-        const InputCandidate input = candidate_from_text(vector.text);
-        const InputCandidate expected = hash_from_hex32(vector.digest_hex);
-        const InputCandidate actual = md5_reference::md5_digest(input);
+        const Candidate input = candidate_from_text(vector.text);
+        const Candidate expected = hash_from_hex32(vector.digest_hex);
+        const Candidate actual = md5_reference::md5_digest(input);
         ok &= check(same_hash(expected, actual),
                     "Reference digest mismatch for payload: " + vector.text +
                         " expected=" + vector.digest_hex +
@@ -65,19 +65,19 @@ int main() {
     };
 
     for (const Md5Vector& vector : rfc_vectors) {
-        const InputCandidate expected = hash_from_hex32(vector.digest_hex);
-        const InputCandidate actual = md5_reference::md5_digest(vector.text);
+        const Candidate expected = hash_from_hex32(vector.digest_hex);
+        const Candidate actual = md5_reference::md5_digest(vector.text);
         ok &= check(same_hash(expected, actual),
                     "RFC vector mismatch for payload: " + vector.text +
                         " expected=" + vector.digest_hex +
                         " actual=" + hash_to_hex32(actual));
     }
 
-    const InputCandidate generated = make_sequential_candidate(0x1234abcd55aaeeffULL);
+    const Candidate generated = make_sequential_candidate(0x1234abcd55aaeeffULL);
     ok &= check(input_candidate_to_string32(generated) == "00000000000000001234abcd55aaeeff",
                 "Sequential candidate formatting mismatch");
 
-    std::vector<InputCandidate> gpu_inputs = {
+    std::vector<Candidate> gpu_inputs = {
         candidate_from_text("00000000000000000000000000000000"),
         candidate_from_text("00000000000000000000000000000001"),
         candidate_from_text("abcdefghijklmnopqrstuvwxyzABCDEF"),
@@ -101,7 +101,7 @@ int main() {
     ok &= check(gpu_result.elapsed_seconds >= 0.0, "GPU elapsed time should be non-negative");
 
     for (std::size_t index = 0; index < gpu_inputs.size(); ++index) {
-        const InputCandidate expected = md5_reference::md5_digest(gpu_inputs[index]);
+        const Candidate expected = md5_reference::md5_digest(gpu_inputs[index]);
         ok &= check(same_hash(expected, gpu_result.digests[index]),
                     "GPU digest mismatch at index " + std::to_string(index) +
                         " payload=" + input_candidate_to_string32(gpu_inputs[index]) +
@@ -119,7 +119,7 @@ int main() {
 
     // Non-block-multiple count to validate grid-stride loop edge case.
     constexpr std::size_t stride_count = 300u;
-    std::vector<InputCandidate> stride_inputs;
+    std::vector<Candidate> stride_inputs;
     stride_inputs.reserve(stride_count);
     for (std::size_t idx = 0; idx < stride_count; ++idx) {
         stride_inputs.push_back(make_sequential_candidate(idx));
@@ -127,7 +127,7 @@ int main() {
     const Md5RunResult stride_result = run_md5_kernel(stride_inputs, 256);
     ok &= check(stride_result.digests.size() == stride_count, "Stride test digest vector size mismatch");
     for (std::size_t idx = 0; idx < stride_count; ++idx) {
-        const InputCandidate expected = md5_reference::md5_digest(stride_inputs[idx]);
+        const Candidate expected = md5_reference::md5_digest(stride_inputs[idx]);
         ok &= check(same_hash(expected, stride_result.digests[idx]),
                     "Stride test digest mismatch at index " + std::to_string(idx) +
                         " expected=" + hash_to_hex32(expected) +

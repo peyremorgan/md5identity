@@ -70,7 +70,7 @@ __device__ __forceinline__ std::uint32_t load_word_le(const char* bytes, int off
            (static_cast<std::uint32_t>(word_bytes[3]) << 24);
 }
 
-__device__ __forceinline__ InputCandidate md5_digest_fixed32(const InputCandidate& candidate) {
+__device__ __forceinline__ Candidate md5_digest_fixed32(const Candidate& candidate) {
     std::uint32_t words[16];
 
 #pragma unroll
@@ -128,7 +128,7 @@ __device__ __forceinline__ InputCandidate md5_digest_fixed32(const InputCandidat
     c += initial_c;
     d += initial_d;
 
-    InputCandidate output = candidate;
+    Candidate output = candidate;
     write_hex_word(output.hash +  0, byte_swap32(a));
     write_hex_word(output.hash +  8, byte_swap32(b));
     write_hex_word(output.hash + 16, byte_swap32(c));
@@ -138,7 +138,7 @@ __device__ __forceinline__ InputCandidate md5_digest_fixed32(const InputCandidat
 
 }  // namespace
 
-__global__ void md5_kernel(const InputCandidate* input, InputCandidate* output, std::size_t count) {
+__global__ void md5_kernel(const Candidate* input, Candidate* output, std::size_t count) {
     std::size_t index = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     std::size_t stride = static_cast<std::size_t>(blockDim.x) * gridDim.x;
 

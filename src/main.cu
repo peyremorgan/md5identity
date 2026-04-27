@@ -41,7 +41,7 @@ int main(int argc, char** argv) {
         candidate_count = static_cast<std::size_t>(parsed_count);
     }
 
-    std::vector<InputCandidate> host_input(candidate_count);
+    std::vector<Candidate> host_input(candidate_count);
 
     std::uint64_t value = offset;
     for (std::size_t i = 0; i < candidate_count; ++i, ++value) {
@@ -49,11 +49,11 @@ int main(int argc, char** argv) {
     }
 
     Md5RunResult run_result = run_md5_kernel(host_input, threads_per_block);
-    const std::vector<InputCandidate>& host_output = run_result.digests;
+    const std::vector<Candidate>& host_output = run_result.digests;
 
     std::size_t verified = 0;
     for (std::size_t i = 0; i < candidate_count; ++i) {
-        const InputCandidate expected = md5_reference::md5_digest(host_input[i]);
+        const Candidate expected = md5_reference::md5_digest(host_input[i]);
         if (same_hash(expected, host_output[i])) {
             ++verified;
             continue;

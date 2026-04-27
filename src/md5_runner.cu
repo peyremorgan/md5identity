@@ -8,7 +8,7 @@
 #include <iomanip>
 #include <sstream>
 
-InputCandidate make_sequential_candidate(std::uint64_t value) {
+Candidate make_sequential_candidate(std::uint64_t value) {
     std::ostringstream text;
     text << std::hex << std::setfill('0') << std::nouppercase << std::setw(8) << 0u
          << std::setw(8) << 0u << std::setw(8)
@@ -17,7 +17,7 @@ InputCandidate make_sequential_candidate(std::uint64_t value) {
     return input_candidate_from_string32(text.str());
 }
 
-Md5RunResult run_md5_kernel(const std::vector<InputCandidate>& input, int threads_per_block) {
+Md5RunResult run_md5_kernel(const std::vector<Candidate>& input, int threads_per_block) {
     Md5RunResult result{};
     result.digests.resize(input.size());
 
@@ -25,11 +25,11 @@ Md5RunResult run_md5_kernel(const std::vector<InputCandidate>& input, int thread
         return result;
     }
 
-    InputCandidate* device_input = nullptr;
-    InputCandidate* device_output = nullptr;
+    Candidate* device_input = nullptr;
+    Candidate* device_output = nullptr;
 
-    const std::size_t input_byte_count = input.size() * sizeof(InputCandidate);
-    const std::size_t output_byte_count = result.digests.size() * sizeof(InputCandidate);
+    const std::size_t input_byte_count = input.size() * sizeof(Candidate);
+    const std::size_t output_byte_count = result.digests.size() * sizeof(Candidate);
 
     CUDA_CHECK(cudaMalloc(&device_input, input_byte_count));
     CUDA_CHECK(cudaMalloc(&device_output, output_byte_count));
