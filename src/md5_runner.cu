@@ -5,17 +5,20 @@
 
 #include <cstdint>
 #include <cstring>
-#include <iomanip>
-#include <sstream>
 #include <stdexcept>
 
 Candidate make_sequential_candidate(std::uint64_t value) {
-    std::ostringstream text;
-    text << std::hex << std::setfill('0') << std::nouppercase << std::setw(8) << 0u
-         << std::setw(8) << 0u << std::setw(8)
-         << static_cast<std::uint32_t>((value >> 32) & 0xffffffffULL) << std::setw(8)
-         << static_cast<std::uint32_t>(value & 0xffffffffULL);
-    return input_candidate_from_string32(text.str());
+    // Hand-rolled lowercase hex formatter: produces "<16 zeroes><16 hex digits of value>".
+    // Avoids the std::ostringstream/iomanip allocation path, which dominated host-side cost
+    // when called once per candidate per outer iteration.
+    static constexpr char kHexDigits[] = "0123456789abcdef";
+    Candidate result{};
+    std::memset(result.text, '0', 16);
+    for (int i = 0; i < 16; ++i) {
+        const auto nibble = static_cast<unsigned>((value >> ((15 - i) * 4)) & 0xfU);
+        result.text[16 + i] = kHexDigits[nibble];
+    }
+    return result;
 }
 
 namespace {
