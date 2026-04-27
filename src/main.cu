@@ -16,7 +16,7 @@
 namespace {
 
 constexpr unsigned int kDefaultCandidateCount = 20u;
-constexpr int kThreadsPerBlock = 256;
+constexpr int kDefaultThreadsPerBlock = 256;
 constexpr unsigned int kDefaultDifficulty = 16u;
 constexpr const char* kVersionString = "md5sieve dev";
 volatile std::sig_atomic_t g_stop_requested = 0;
@@ -35,6 +35,8 @@ void print_usage(const char* program_name) {
               << "  -d, --difficulty <value>  Match difficulty in common leading bits, 1..128"
               << " (default: " << kDefaultDifficulty << ")\n"
               << "  -i, --iterations <value>  Outer iterations to run (default: infinite)\n"
+              << "  -b, --block-size <value>  CUDA threads per block, 32..1024 (default: "
+              << kDefaultThreadsPerBlock << ")\n"
               << "      --help                Show this help message\n"
               << "      --version             Show version information\n";
 }
@@ -81,6 +83,17 @@ bool parse_difficulty_arg(const char* value_text, unsigned int& value) {
     return true;
 }
 
+bool parse_block_size_arg(const char* value_text, int& value) {
+    char* parse_end = nullptr;
+    const unsigned long parsed = std::strtoul(value_text, &parse_end, 0);
+    if (parse_end == value_text || *parse_end != '\0' || parsed < 32u || parsed > 1024u ||
+        (parsed % 32u) != 0u) {
+        return false;
+    }
+    value = static_cast<int>(parsed);
+    return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -91,6 +104,7 @@ int main(int argc, char** argv) {
     unsigned int difficulty = kDefaultDifficulty;
     std::size_t outer_iterations = 0;
     bool has_iteration_limit = false;
+    int threads_per_block = kDefaultThreadsPerBlock;
 
     for (int index = 1; index < argc; ++index) {
         const std::string arg = argv[index];
@@ -146,13 +160,23 @@ int main(int argc, char** argv) {
             continue;
         }
 
+        if (arg == "-b" || arg == "--block-size") {
+            if (index + 1 >= argc || !parse_block_size_arg(argv[index + 1], threads_per_block)) {
+                std::cerr << "Invalid block size (must be a multiple of 32 in 32..1024): "
+                          << ((index + 1 < argc) ? argv[index + 1] : "<missing>") << "\n";
+                return 1;
+            }
+            ++index;
+            continue;
+        }
+
         std::cerr << "Unknown argument: " << arg << "\n";
         print_usage(argv[0]);
         return 1;
     }
 
     const std::size_t candidate_count = static_cast<std::size_t>(1) << candidate_exponent;
-    Md5Runner runner(candidate_count, kThreadsPerBlock);
+    Md5Runner runner(candidate_count, threads_per_block);
 
     // Pinned-memory view used as the kernel's persistent scratch input.
     Candidate* const host_input = runner.host_input();
