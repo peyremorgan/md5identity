@@ -17,6 +17,10 @@ struct alignas(16) Candidate {
 static_assert(sizeof(Candidate) == 80,
               "Candidate must remain a 16-byte aligned record with text/hash/difficulty");
 
+// Number of MD5 self-iterations performed per candidate per kernel launch.
+// Exposed so host code can compute throughput and tests can mirror behaviour.
+inline constexpr int kSelfIterations = 1 << 13;
+
 inline Candidate input_candidate_from_string32(const std::string& text) {
     if (text.size() != 32) {
         throw std::invalid_argument("input candidate string must be 32 characters");

@@ -19,7 +19,7 @@ set_property(TARGET md5core PROPERTY CUDA_ARCHITECTURES 50)
 
 target_compile_options(md5core PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wpedantic>
-    $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-Wall,-Wextra>
+    $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-Wall,-Wextra -Xptxas=-v -lineinfo>
 )
 
 add_executable(md5sieve

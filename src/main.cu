@@ -162,7 +162,7 @@ int main(int argc, char** argv) {
     std::uint8_t difficulty_floor = static_cast<std::uint8_t>(difficulty);
     const std::vector<Candidate> initial_input = host_input;
     double total_elapsed_seconds = 0.0;
-    constexpr int kStatusLineCount = 4;
+    constexpr int kStatusLineCount = 5;
     bool status_block_written = false;
     std::string best_input_line = "<none>";
     std::string best_hash_line = "<none>";
@@ -178,10 +178,18 @@ int main(int argc, char** argv) {
             std::cout << "\x1b[" << kStatusLineCount << "A";
         }
 
+        const double hashes = static_cast<double>(candidate_count) *
+                              static_cast<double>(kSelfIterations);
+        const double mhs = elapsed_seconds > 0.0
+                               ? (hashes / elapsed_seconds) / 1.0e6
+                               : 0.0;
+
         std::cout << "\x1b[2K\rDifficulty: " << difficulty_value << "\n"
-                  << "\x1b[2K\rElapsed kernel time: " << elapsed_seconds << " s\n"
+                  << "\x1b[2K\rElapsed kernel time: " << elapsed_seconds << " s ("
+                  << mhs << " MH/s upper bound)\n"
                   << "\x1b[2K\rBest input: " << best_input_line << "\n"
                   << "\x1b[2K\rBest hash:  " << best_hash_line << "\n"
+                  << "\x1b[2K\r\n"
                   << std::flush;
 
         status_block_written = true;
