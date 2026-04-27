@@ -4,6 +4,13 @@
     "dockerfile": "Dockerfile",
     "context": ".."
   },
+  "runArgs": [
+    "--gpus=all"
+  ],
+  "containerEnv": {
+    "NVIDIA_VISIBLE_DEVICES": "all",
+    "NVIDIA_DRIVER_CAPABILITIES": "compute,utility"
+  },
   "remoteUser": "vscode",
   "hostRequirements": {
     "gpu": "optional"
@@ -12,7 +19,9 @@
     "vscode": {
       "extensions": [
         "ms-vscode.cpptools",
-        "ms-vscode.cmake-tools"
+        "ms-vscode.cmake-tools",
+        "twxs.cmake",
+        "GitHub.copilot-chat"
       ],
       "settings": {
         "cmake.generator": "Ninja",
@@ -20,5 +29,5 @@
       }
     }
   },
-  "postCreateCommand": "cmake --version && nvcc --version"
+  "postCreateCommand": "cmake --version && nvcc --version && (command -v nvidia-smi && nvidia-smi || true)"
 }
