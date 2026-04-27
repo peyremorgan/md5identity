@@ -2,6 +2,21 @@
 
 namespace {
 
+__device__ __forceinline__ std::uint32_t byte_swap32(std::uint32_t value) {
+    return ((value & 0x000000ffu) << 24) | ((value & 0x0000ff00u) << 8) |
+           ((value & 0x00ff0000u) >> 8) | ((value & 0xff000000u) >> 24);
+}
+
+__device__ __forceinline__ char nibble_to_hex(std::uint32_t nibble) {
+    return nibble < 10u ? static_cast<char>('0' + nibble) : static_cast<char>('a' + nibble - 10u);
+}
+
+__device__ __forceinline__ void write_hex_word(char* out, std::uint32_t word) {
+    for (int i = 0; i < 8; ++i) {
+        out[i] = nibble_to_hex((word >> (28 - i * 4)) & 0xfu);
+    }
+}
+
 __device__ __constant__ std::uint32_t kMd5Shift[64] = {
     7u, 12u, 17u, 22u, 7u, 12u, 17u, 22u, 7u, 12u, 17u, 22u, 7u, 12u, 17u, 22u,
     5u, 9u, 14u, 20u, 5u, 9u, 14u, 20u, 5u, 9u, 14u, 20u, 5u, 9u, 14u, 20u,
@@ -114,10 +129,10 @@ __device__ __forceinline__ Digest md5_digest_fixed32(const InputCandidate& candi
     d += initial_d;
 
     Digest digest{};
-    digest.x = byte_swap32(a);
-    digest.y = byte_swap32(b);
-    digest.z = byte_swap32(c);
-    digest.w = byte_swap32(d);
+    write_hex_word(digest.text +  0, byte_swap32(a));
+    write_hex_word(digest.text +  8, byte_swap32(b));
+    write_hex_word(digest.text + 16, byte_swap32(c));
+    write_hex_word(digest.text + 24, byte_swap32(d));
     return digest;
 }
 

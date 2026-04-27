@@ -4,12 +4,19 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdio>
 #include <cstdint>
+#include <cstring>
 #include <string_view>
 #include <vector>
 
 namespace md5_reference {
 namespace detail {
+
+inline std::uint32_t byte_swap32(std::uint32_t value) {
+    return ((value & 0x000000ffu) << 24) | ((value & 0x0000ff00u) << 8) |
+           ((value & 0x00ff0000u) >> 8) | ((value & 0xff000000u) >> 24);
+}
 
 inline constexpr std::array<std::uint32_t, 64> kShift = {
     7u, 12u, 17u, 22u, 7u, 12u, 17u, 22u, 7u, 12u, 17u, 22u, 7u, 12u, 17u, 22u,
@@ -129,10 +136,11 @@ inline Digest md5_digest(std::string_view input) {
     }
 
     Digest digest{};
-    digest.x = byte_swap32(a);
-    digest.y = byte_swap32(b);
-    digest.z = byte_swap32(c);
-    digest.w = byte_swap32(d);
+    char buf[33];
+    std::snprintf(buf, sizeof(buf), "%08x%08x%08x%08x",
+                  detail::byte_swap32(a), detail::byte_swap32(b),
+                  detail::byte_swap32(c), detail::byte_swap32(d));
+    std::memcpy(digest.text, buf, 32);
     return digest;
 }
 
