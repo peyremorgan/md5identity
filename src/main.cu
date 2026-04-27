@@ -48,8 +48,9 @@ int main(int argc, char** argv) {
     std::vector<Candidate> host_input(candidate_count);
     std::vector<Candidate> host_output(candidate_count);
 
-    for (std::size_t i = 0; i < candidate_count; ++i) {
-        host_input[i] = make_sequential_candidate(offset + static_cast<std::uint64_t>(i));
+    std::uint64_t value = offset;
+    for (std::size_t i = 0; i < candidate_count; ++i, ++value) {
+        host_input[i] = make_sequential_candidate(value);
     }
 
     Candidate* device_input = nullptr;
