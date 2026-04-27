@@ -9,49 +9,114 @@
 #include <cstdlib>
 #include <cstdint>
 #include <iostream>
+#include <string>
 #include <vector>
 
+namespace {
+
+constexpr std::size_t kDefaultCandidateCount = 1u << 20;
+constexpr int kThreadsPerBlock = 256;
+constexpr unsigned int kDefaultDifficulty = 1u;
+constexpr const char* kVersionString = "md5sieve dev";
+
+void print_usage(const char* program_name) {
+    std::cout << "Usage: " << program_name << " [options]\n"
+              << "Options:\n"
+              << "  -o, --offset <value>      Starting candidate offset (default: 0)\n"
+              << "  -n, --parallel <value>    Number of candidate inputs to hash (default: "
+              << kDefaultCandidateCount << ")\n"
+              << "  -d, --difficulty <value>  Match difficulty in common leading bits, 1..128"
+              << " (default: " << kDefaultDifficulty << ")\n"
+              << "      --help                Show this help message\n"
+              << "      --version             Show version information\n";
+}
+
+void print_version() {
+    std::cout << kVersionString << "\n";
+}
+
+bool parse_u64_arg(const char* value_text, std::uint64_t& value) {
+    char* parse_end = nullptr;
+    const unsigned long long parsed = std::strtoull(value_text, &parse_end, 0);
+    if (parse_end == value_text || *parse_end != '\0') {
+        return false;
+    }
+    value = static_cast<std::uint64_t>(parsed);
+    return true;
+}
+
+bool parse_size_arg(const char* value_text, std::size_t& value) {
+    std::uint64_t parsed = 0;
+    if (!parse_u64_arg(value_text, parsed) || parsed == 0u) {
+        return false;
+    }
+    value = static_cast<std::size_t>(parsed);
+    return true;
+}
+
+bool parse_difficulty_arg(const char* value_text, unsigned int& value) {
+    char* parse_end = nullptr;
+    const unsigned long parsed = std::strtoul(value_text, &parse_end, 0);
+    if (parse_end == value_text || *parse_end != '\0' || parsed < 1u || parsed > 128u) {
+        return false;
+    }
+    value = static_cast<unsigned int>(parsed);
+    return true;
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
-    constexpr std::size_t default_candidate_count = 1u << 20;
-    constexpr int threads_per_block = 256;
-    constexpr unsigned int default_difficulty = 1u;
-
     std::uint64_t offset = 0;
-    std::size_t candidate_count = default_candidate_count;
-    unsigned int difficulty = default_difficulty;
-    if (argc > 4) {
-        std::cerr << "Usage: " << argv[0] << " [offset] [candidate_count] [difficulty]\n";
+    std::size_t candidate_count = kDefaultCandidateCount;
+    unsigned int difficulty = kDefaultDifficulty;
+
+    for (int index = 1; index < argc; ++index) {
+        const std::string arg = argv[index];
+
+        if (arg == "--help") {
+            print_usage(argv[0]);
+            return 0;
+        }
+
+        if (arg == "--version") {
+            print_version();
+            return 0;
+        }
+
+        if (arg == "-o" || arg == "--offset") {
+            if (index + 1 >= argc || !parse_u64_arg(argv[index + 1], offset)) {
+                std::cerr << "Invalid offset: "
+                          << ((index + 1 < argc) ? argv[index + 1] : "<missing>") << "\n";
+                return 1;
+            }
+            ++index;
+            continue;
+        }
+
+        if (arg == "-n" || arg == "--parallel") {
+            if (index + 1 >= argc || !parse_size_arg(argv[index + 1], candidate_count)) {
+                std::cerr << "Invalid candidate_count: "
+                          << ((index + 1 < argc) ? argv[index + 1] : "<missing>") << "\n";
+                return 1;
+            }
+            ++index;
+            continue;
+        }
+
+        if (arg == "-d" || arg == "--difficulty") {
+            if (index + 1 >= argc || !parse_difficulty_arg(argv[index + 1], difficulty)) {
+                std::cerr << "Invalid difficulty: "
+                          << ((index + 1 < argc) ? argv[index + 1] : "<missing>") << "\n";
+                return 1;
+            }
+            ++index;
+            continue;
+        }
+
+        std::cerr << "Unknown argument: " << arg << "\n";
+        print_usage(argv[0]);
         return 1;
-    }
-
-    if (argc >= 2) {
-        char* parse_end = nullptr;
-        offset = std::strtoull(argv[1], &parse_end, 0);
-        if (parse_end == argv[1] || *parse_end != '\0') {
-            std::cerr << "Invalid offset: " << argv[1] << "\n";
-            return 1;
-        }
-    }
-
-    if (argc >= 3) {
-        char* parse_end = nullptr;
-        const unsigned long long parsed_count = std::strtoull(argv[2], &parse_end, 0);
-        if (parse_end == argv[2] || *parse_end != '\0' || parsed_count == 0u) {
-            std::cerr << "Invalid candidate_count: " << argv[2] << "\n";
-            return 1;
-        }
-        candidate_count = static_cast<std::size_t>(parsed_count);
-    }
-
-    if (argc == 4) {
-        char* parse_end = nullptr;
-        const unsigned long parsed_difficulty = std::strtoul(argv[3], &parse_end, 0);
-        if (parse_end == argv[3] || *parse_end != '\0' || parsed_difficulty < 1u ||
-            parsed_difficulty > 128u) {
-            std::cerr << "Invalid difficulty: " << argv[3] << "\n";
-            return 1;
-        }
-        difficulty = static_cast<unsigned int>(parsed_difficulty);
     }
 
     std::vector<Candidate> host_input(candidate_count);
@@ -62,7 +127,7 @@ int main(int argc, char** argv) {
         host_input[i].difficulty = static_cast<char>(difficulty);
     }
 
-    Md5RunResult run_result = run_md5_kernel(host_input, threads_per_block);
+    Md5RunResult run_result = run_md5_kernel(host_input, kThreadsPerBlock);
     const std::vector<Candidate>& host_output = run_result.digests;
 
     std::size_t verified = 0;
