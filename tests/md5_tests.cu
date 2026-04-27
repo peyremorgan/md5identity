@@ -193,7 +193,7 @@ int main() {
     std::vector<Candidate> gpu_inputs = {
         candidate_from_text("00000000000000000000000000000000"),
         candidate_from_text("00000000000000000000000000000001"),
-        candidate_from_text("abcdefghijklmnopqrstuvwxyzABCDEF"),
+        candidate_from_text("abcdef0123456789abcdef0123456789"),
         candidate_from_text("0123456789abcdef0123456789abcdef"),
         make_sequential_candidate(0x0000000000000002ULL),
         make_sequential_candidate(0x00000000000000ffULL),

@@ -7,16 +7,6 @@ __device__ __forceinline__ std::uint32_t byte_swap32(std::uint32_t value) {
            ((value & 0x00ff0000u) >> 8) | ((value & 0xff000000u) >> 24);
 }
 
-__device__ __forceinline__ char nibble_to_hex(std::uint32_t nibble) {
-    return nibble < 10u ? static_cast<char>('0' + nibble) : static_cast<char>('a' + nibble - 10u);
-}
-
-__device__ __forceinline__ void write_hex_word(char* out, std::uint32_t word) {
-    for (int i = 0; i < 8; ++i) {
-        out[i] = nibble_to_hex((word >> (28 - i * 4)) & 0xfu);
-    }
-}
-
 __device__ __constant__ std::uint32_t kMd5Shift[64] = {
     7u, 12u, 17u, 22u, 7u, 12u, 17u, 22u, 7u, 12u, 17u, 22u, 7u, 12u, 17u, 22u,
     5u, 9u, 14u, 20u, 5u, 9u, 14u, 20u, 5u, 9u, 14u, 20u, 5u, 9u, 14u, 20u,
@@ -62,33 +52,33 @@ __device__ __forceinline__ std::uint32_t rotate_left(std::uint32_t value, std::u
     return (value << shift) | (value >> (32u - shift));
 }
 
-__device__ __forceinline__ std::uint32_t load_word_le(const char* bytes, int offset) {
-    const unsigned char* word_bytes = reinterpret_cast<const unsigned char*>(bytes + offset);
-    return static_cast<std::uint32_t>(word_bytes[0]) |
-           (static_cast<std::uint32_t>(word_bytes[1]) << 8) |
-           (static_cast<std::uint32_t>(word_bytes[2]) << 16) |
-           (static_cast<std::uint32_t>(word_bytes[3]) << 24);
+// Convert a 16-bit value `u` (4 hex nibbles, MSB-first: n0 n1 n2 n3) into a
+// 32-bit word holding the corresponding 4 ASCII characters in little-endian
+// byte order: byte 0 = ascii(n0), byte 3 = ascii(n3). Branchless: nibbles
+// land in separate byte lanes via shift+mask, then a SIMD-byte compare/add
+// applies the digit-or-letter offset (+0x30 for 0..9, +0x57 for a..f).
+__device__ __forceinline__ std::uint32_t hex4_to_ascii_le(std::uint32_t u) {
+    const std::uint32_t spread = ((u >> 12) & 0x0000000fu) | ((u <<  0) & 0x00000f00u) |
+                                 ((u << 12) & 0x000f0000u) | ((u << 24) & 0x0f000000u);
+    const std::uint32_t letter_bias = __vcmpgtu4(spread, 0x09090909u) & 0x27272727u;
+    return __vadd4(__vadd4(spread, 0x30303030u), letter_bias);
 }
 
-// Decode 8 lowercase hex chars (big-endian, MSB first) into a 32-bit word.
-// Branchless nibble decode: digits '0'..'9' (0x30..0x39) and lowercase
-// letters 'a'..'f' (0x61..0x66) both yield the correct value via
-// `(c & 0x0f) + ((c & 0x40) >> 6) * 9`. The expression compiles to a few
-// AND/SHR/IMAD ops with no divergence.
-__device__ __forceinline__ std::uint32_t hex_word_be(const char* bytes) {
-    std::uint32_t word = 0u;
+// From a BE-encoded 128-bit state (4 words; word 0 holds the most-significant
+// nibbles of the 32-char hex text), produce 8 little-endian MD5 message words
+// equal to the ASCII representation. Inverse: each msg pair encodes one state
+// word's upper / lower 4 nibbles.
+__device__ __forceinline__ void state_to_msg_words(const std::uint32_t state[4],
+                                                   std::uint32_t msg[8]) {
 #pragma unroll
-    for (int i = 0; i < 8; ++i) {
-        const std::uint32_t ch = static_cast<unsigned char>(bytes[i]);
-        const std::uint32_t nibble = (ch & 0x0fu) + ((ch & 0x40u) >> 6) * 9u;
-        word = (word << 4) | nibble;
+    for (int i = 0; i < 4; ++i) {
+        msg[2 * i + 0] = hex4_to_ascii_le(state[i] >> 16);
+        msg[2 * i + 1] = hex4_to_ascii_le(state[i] & 0xffffu);
     }
-    return word;
 }
 
-// Count common leading bits between two 128-bit values, each laid out as
-// four big-endian 32-bit words (most-significant word first). Early-exits on
-// the first non-zero XOR word, which is the common case at low difficulty.
+// Count common leading bits between two 128-bit BE-encoded values. Early-exits
+// at the first differing word, which is the dominant case at low difficulty.
 __device__ __forceinline__ std::uint32_t common_leading_bits_128(const std::uint32_t lhs[4],
                                                                  const std::uint32_t rhs[4]) {
 #pragma unroll
@@ -101,38 +91,52 @@ __device__ __forceinline__ std::uint32_t common_leading_bits_128(const std::uint
     return 128u;
 }
 
-__device__ __forceinline__ void copy_bytes_32(char* dst, const char* src) {
+// Decode 8 lowercase hex chars (big-endian, MSB first) into a 32-bit word.
+// Branchless nibble decode: digits '0'..'9' (0x30..0x39) and lowercase
+// letters 'a'..'f' (0x61..0x66) both yield the correct value via
+// `(c & 0x0f) + ((c & 0x40) >> 6) * 9`.
+__device__ __forceinline__ std::uint32_t hex_word_be(const char* bytes) {
+    std::uint32_t word = 0u;
 #pragma unroll
-    for (int idx = 0; idx < 32; ++idx) {
-        dst[idx] = src[idx];
+    for (int i = 0; i < 8; ++i) {
+        const std::uint32_t ch = static_cast<unsigned char>(bytes[i]);
+        const std::uint32_t nibble = (ch & 0x0fu) + ((ch & 0x40u) >> 6) * 9u;
+        word = (word << 4) | nibble;
     }
+    return word;
 }
 
-__device__ __forceinline__ std::uint32_t md5_digest_fixed32(const char* text, char* hash_out) {
+// One MD5 compression run on a 64-byte block whose words[0..7] are the
+// supplied ASCII text and words[8..15] are the standard 32-byte fixed
+// padding (one bit, zeros, length=256). Returns the four state words after
+// adding the IV, in MD5's native little-endian register order.
+__device__ __forceinline__ void md5_compress_fixed32(const std::uint32_t msg[8],
+                                                     std::uint32_t& a_out,
+                                                     std::uint32_t& b_out,
+                                                     std::uint32_t& c_out,
+                                                     std::uint32_t& d_out) {
     std::uint32_t words[16];
-
 #pragma unroll
-    for (int word_index = 0; word_index < 8; ++word_index) {
-        words[word_index] = load_word_le(text, word_index * 4);
+    for (int i = 0; i < 8; ++i) {
+        words[i] = msg[i];
     }
-
     words[8] = 0x00000080u;
 #pragma unroll
-    for (int word_index = 9; word_index < 14; ++word_index) {
-        words[word_index] = 0u;
+    for (int i = 9; i < 14; ++i) {
+        words[i] = 0u;
     }
     words[14] = 32u * 8u;
     words[15] = 0u;
 
-    std::uint32_t a = 0x67452301u;
-    std::uint32_t b = 0xefcdab89u;
-    std::uint32_t c = 0x98badcfeu;
-    std::uint32_t d = 0x10325476u;
+    constexpr std::uint32_t kInitA = 0x67452301u;
+    constexpr std::uint32_t kInitB = 0xefcdab89u;
+    constexpr std::uint32_t kInitC = 0x98badcfeu;
+    constexpr std::uint32_t kInitD = 0x10325476u;
 
-    const std::uint32_t initial_a = a;
-    const std::uint32_t initial_b = b;
-    const std::uint32_t initial_c = c;
-    const std::uint32_t initial_d = d;
+    std::uint32_t a = kInitA;
+    std::uint32_t b = kInitB;
+    std::uint32_t c = kInitC;
+    std::uint32_t d = kInitD;
 
 #pragma unroll
     for (int step = 0; step < 64; ++step) {
@@ -161,34 +165,23 @@ __device__ __forceinline__ std::uint32_t md5_digest_fixed32(const char* text, ch
         b = next;
     }
 
-    a += initial_a;
-    b += initial_b;
-    c += initial_c;
-    d += initial_d;
+    a_out = a + kInitA;
+    b_out = b + kInitB;
+    c_out = c + kInitC;
+    d_out = d + kInitD;
+}
 
-    // Big-endian view of the 128-bit digest: matches the order the hex string
-    // is written, and matches how `text` is interpreted as a 128-bit number.
-    const std::uint32_t hash_be[4] = {
-        byte_swap32(a),
-        byte_swap32(b),
-        byte_swap32(c),
-        byte_swap32(d),
-    };
-
-    const std::uint32_t text_be[4] = {
-        hex_word_be(text +  0),
-        hex_word_be(text +  8),
-        hex_word_be(text + 16),
-        hex_word_be(text + 24),
-    };
-
-    const std::uint32_t matching = common_leading_bits_128(text_be, hash_be);
-
-    write_hex_word(hash_out +  0, hash_be[0]);
-    write_hex_word(hash_out +  8, hash_be[1]);
-    write_hex_word(hash_out + 16, hash_be[2]);
-    write_hex_word(hash_out + 24, hash_be[3]);
-    return matching;
+// Materialise a 32-char hex representation of a BE-encoded 128-bit value into
+// a 32-byte buffer using the same nibble-to-ASCII expansion as the inner
+// loop. Stores are 32-bit aligned (Candidate is alignas(16)) so the writes
+// coalesce as four 8-byte halves per record.
+__device__ __forceinline__ void write_hex32(char* out, const std::uint32_t value[4]) {
+    auto* out32 = reinterpret_cast<std::uint32_t*>(out);
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+        out32[2 * i + 0] = hex4_to_ascii_le(value[i] >> 16);
+        out32[2 * i + 1] = hex4_to_ascii_le(value[i] & 0xffffu);
+    }
 }
 
 }  // namespace
@@ -202,35 +195,61 @@ __global__ void md5_kernel(const Candidate* input, Candidate* output, std::size_
         const std::uint32_t floor =
             static_cast<std::uint32_t>(static_cast<std::uint8_t>(seed.difficulty));
 
-        char text_a[32];
-        char text_b[32];
-        copy_bytes_32(text_a, seed.text);
+        // The 128-bit current value lives entirely in registers as four
+        // big-endian 32-bit words. The seed's text bytes are the hex
+        // representation of these words.
+        std::uint32_t state[4] = {
+            hex_word_be(seed.text +  0),
+            hex_word_be(seed.text +  8),
+            hex_word_be(seed.text + 16),
+            hex_word_be(seed.text + 24),
+        };
 
-        char* text_ptr = text_a;
-        char* hash_ptr = text_b;
-
+        std::uint32_t hash_be[4] = {0u, 0u, 0u, 0u};
         std::uint32_t achieved = floor;
         bool solved = false;
 
         for (int iteration = 0; iteration < kSelfIterations; ++iteration) {
-            const std::uint32_t matching = md5_digest_fixed32(text_ptr, hash_ptr);
+            std::uint32_t msg[8];
+            state_to_msg_words(state, msg);
+
+            std::uint32_t a;
+            std::uint32_t b;
+            std::uint32_t c;
+            std::uint32_t d;
+            md5_compress_fixed32(msg, a, b, c, d);
+
+            // Big-endian view of the digest, matching how `state` is laid out.
+            hash_be[0] = byte_swap32(a);
+            hash_be[1] = byte_swap32(b);
+            hash_be[2] = byte_swap32(c);
+            hash_be[3] = byte_swap32(d);
+
+            const std::uint32_t matching = common_leading_bits_128(state, hash_be);
             if (matching >= floor) {
                 achieved = matching;
                 solved = true;
                 break;
             }
 
+            // Fold digest back into the state for the next iteration. Skip on
+            // the very last iteration so `state` still holds the text that
+            // produced `hash_be`, matching the host oracle's contract for the
+            // unsolved case (text = last input, hash = last digest).
             if (iteration + 1 < kSelfIterations) {
-                char* tmp = text_ptr;
-                text_ptr = hash_ptr;
-                hash_ptr = tmp;
+                state[0] = hash_be[0];
+                state[1] = hash_be[1];
+                state[2] = hash_be[2];
+                state[3] = hash_be[3];
             }
         }
 
-        Candidate result = seed;
-        copy_bytes_32(result.text, text_ptr);
-        copy_bytes_32(result.hash, hash_ptr);
-        result.difficulty = static_cast<char>(solved ? achieved : 0u);
-        output[i] = result;
+        // Single committal write to global memory at exit. `state` holds the
+        // text that produced `hash_be`; together with `achieved` they are the
+        // full result for this candidate.
+        Candidate* out = &output[i];
+        write_hex32(out->text, state);
+        write_hex32(out->hash, hash_be);
+        out->difficulty = static_cast<char>(solved ? achieved : 0u);
     }
 }
