@@ -12,6 +12,8 @@ struct MaxDifficultyResult {
     bool found{};
 };
 
+inline constexpr std::uint8_t kMaxDifficultyBits = 128u;
+
 inline MaxDifficultyResult find_max_difficulty_candidate(
     const std::vector<Candidate>& candidates) {
     MaxDifficultyResult result{};
@@ -32,4 +34,18 @@ inline MaxDifficultyResult find_max_difficulty_candidate(
     }
 
     return result;
+}
+
+inline std::uint8_t next_difficulty_floor(std::uint8_t best_difficulty) {
+    if (best_difficulty < kMaxDifficultyBits) {
+        return static_cast<std::uint8_t>(best_difficulty + 1u);
+    }
+    return kMaxDifficultyBits;
+}
+
+inline void set_all_candidate_difficulties(std::vector<Candidate>& candidates,
+                                           std::uint8_t difficulty) {
+    for (Candidate& candidate : candidates) {
+        candidate.difficulty = static_cast<char>(difficulty);
+    }
 }

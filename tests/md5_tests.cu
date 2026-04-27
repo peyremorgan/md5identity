@@ -170,6 +170,28 @@ int main() {
     ok &= check(max_probe.difficulty == 17u,
                 "Difficulty scan should report the maximum difficulty value");
 
+    ok &= check(next_difficulty_floor(0u) == 1u,
+                "Next difficulty floor should increment low scores");
+    ok &= check(next_difficulty_floor(127u) == 128u,
+                "Next difficulty floor should reach max at 127");
+    ok &= check(next_difficulty_floor(128u) == 128u,
+                "Next difficulty floor should clamp at max");
+
+    std::vector<Candidate> floor_update(3);
+    floor_update[0].difficulty = static_cast<char>(1);
+    floor_update[1].difficulty = static_cast<char>(2);
+    floor_update[2].difficulty = static_cast<char>(3);
+    set_all_candidate_difficulties(floor_update, 42u);
+    for (std::size_t idx = 0; idx < floor_update.size(); ++idx) {
+        ok &= check(static_cast<std::uint8_t>(floor_update[idx].difficulty) == 42u,
+                    "set_all_candidate_difficulties should update every element");
+    }
+
+    std::vector<Candidate> empty_difficulty_update;
+    set_all_candidate_difficulties(empty_difficulty_update, 7u);
+    ok &= check(empty_difficulty_update.empty(),
+                "set_all_candidate_difficulties should handle empty vectors");
+
     std::vector<Candidate> gpu_inputs = {
         candidate_from_text("00000000000000000000000000000000"),
         candidate_from_text("00000000000000000000000000000001"),

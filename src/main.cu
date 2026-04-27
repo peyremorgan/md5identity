@@ -17,6 +17,7 @@ namespace {
 constexpr std::size_t kDefaultCandidateCount = 1u << 20;
 constexpr int kThreadsPerBlock = 256;
 constexpr unsigned int kDefaultDifficulty = 16u;
+constexpr int kOuterCpuPasses = 10;
 constexpr const char* kVersionString = "md5sieve dev";
 
 void print_usage(const char* program_name) {
@@ -127,27 +128,45 @@ int main(int argc, char** argv) {
         host_input[i].difficulty = static_cast<char>(difficulty);
     }
 
-    Md5RunResult run_result = run_md5_kernel(host_input, kThreadsPerBlock);
-    const std::vector<Candidate>& host_output = run_result.digests;
+    std::uint8_t difficulty_floor = static_cast<std::uint8_t>(difficulty);
+    double total_elapsed_seconds = 0.0;
 
-    const double throughput =
-        (run_result.elapsed_seconds > 0.0)
-            ? static_cast<double>(candidate_count) / run_result.elapsed_seconds
-            : 0.0;
-    const MaxDifficultyResult max_result = find_max_difficulty_candidate(host_output);
+    for (int pass = 0; pass < kOuterCpuPasses; ++pass) {
+        Md5RunResult run_result = run_md5_kernel(host_input, kThreadsPerBlock);
+        const std::vector<Candidate>& host_output = run_result.digests;
+        total_elapsed_seconds += run_result.elapsed_seconds;
 
-    std::cout << "Difficulty floor: " << difficulty << "\n";
-    std::cout << "Elapsed kernel time: " << run_result.elapsed_seconds << " s\n";
-    std::cout << "Throughput: " << throughput << " candidates/s\n";
+        const double throughput =
+            (run_result.elapsed_seconds > 0.0)
+                ? static_cast<double>(candidate_count) / run_result.elapsed_seconds
+                : 0.0;
+        const MaxDifficultyResult max_result = find_max_difficulty_candidate(host_output);
 
-    if (max_result.found) {
+        std::cout << "Pass " << (pass + 1) << "/" << kOuterCpuPasses << "\n";
+        std::cout << "Difficulty floor: " << static_cast<unsigned int>(difficulty_floor) << "\n";
+        std::cout << "Elapsed kernel time: " << run_result.elapsed_seconds << " s\n";
+        std::cout << "Throughput: " << throughput << " candidates/s\n";
+
+        if (!max_result.found) {
+            std::cout << "No candidates processed\n";
+            break;
+        }
+
         const Candidate& best = host_output[max_result.index];
         std::cout << "Max difficulty: " << static_cast<unsigned int>(max_result.difficulty)
                   << " (index " << max_result.index << ")\n";
         std::cout << "Best input text: " << input_candidate_to_string32(best) << "\n";
         std::cout << "Best hash: " << hash_to_hex32(best) << "\n";
-    } else {
-        std::cout << "No candidates processed\n";
+
+        if (pass + 1 < kOuterCpuPasses) {
+            difficulty_floor = next_difficulty_floor(max_result.difficulty);
+            host_input = run_result.digests;
+            set_all_candidate_difficulties(host_input, difficulty_floor);
+        }
+    }
+
+    if (candidate_count > 0u) {
+        std::cout << "Total kernel time: " << total_elapsed_seconds << " s\n";
     }
 
     CUDA_CHECK(cudaDeviceReset());
