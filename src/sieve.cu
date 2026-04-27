@@ -28,8 +28,12 @@ __device__ __constant__ std::uint32_t kMd5Table[64] = {
     0xf7537e82u, 0xbd3af235u, 0x2ad7d2bbu, 0xeb86d391u,
 };
 
+// MD5 round mixing functions. The expressions are written in their
+// canonical RFC-1321 form; on sm_50+ NVCC fuses each three-input boolean
+// expression into a single LOP3.LUT instruction (verified via SASS).
 __device__ __forceinline__ std::uint32_t md5_f(std::uint32_t x, std::uint32_t y,
                                                std::uint32_t z) {
+    // Equivalent bitselect form: z ^ (x & (y ^ z)). Both compile to one LOP3.
     return (x & y) | (~x & z);
 }
 
@@ -49,7 +53,8 @@ __device__ __forceinline__ std::uint32_t md5_i(std::uint32_t x, std::uint32_t y,
 }
 
 __device__ __forceinline__ std::uint32_t rotate_left(std::uint32_t value, std::uint32_t shift) {
-    return (value << shift) | (value >> (32u - shift));
+    // SHF.L on Maxwell+; equivalent to (value << s) | (value >> (32 - s)).
+    return __funnelshift_l(value, value, shift);
 }
 
 // Convert a 16-bit value `u` (4 hex nibbles, MSB-first: n0 n1 n2 n3) into a
