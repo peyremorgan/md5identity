@@ -7,7 +7,7 @@
 #include <vector>
 
 struct Md5RunResult {
-    std::vector<Digest> digests;
+    std::vector<InputCandidate> digests;
     double elapsed_seconds{};
 };
 

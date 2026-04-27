@@ -111,7 +111,7 @@ inline void transform_block(const std::uint8_t* block, std::uint32_t& a, std::ui
 
 }  // namespace detail
 
-inline Digest md5_digest(std::string_view input) {
+inline InputCandidate md5_digest(std::string_view input) {
     const std::uint64_t bit_length = static_cast<std::uint64_t>(input.size()) * 8u;
     const std::size_t pad_length = (56u + 64u - ((input.size() + 1u) % 64u)) % 64u;
 
@@ -135,17 +135,20 @@ inline Digest md5_digest(std::string_view input) {
         detail::transform_block(padded.data() + offset, a, b, c, d);
     }
 
-    Digest digest{};
+    InputCandidate digest{};
     char buf[33];
     std::snprintf(buf, sizeof(buf), "%08x%08x%08x%08x",
                   detail::byte_swap32(a), detail::byte_swap32(b),
                   detail::byte_swap32(c), detail::byte_swap32(d));
-    std::memcpy(digest.text, buf, 32);
+    std::memcpy(digest.hash, buf, sizeof(digest.hash));
     return digest;
 }
 
-inline Digest md5_digest(const InputCandidate& input) {
-    return md5_digest(std::string_view(input.text, sizeof(input.text)));
+inline InputCandidate md5_digest(const InputCandidate& input) {
+    InputCandidate digest = input;
+    const InputCandidate hashed = md5_digest(std::string_view(input.text, sizeof(input.text)));
+    std::memcpy(digest.hash, hashed.hash, sizeof(digest.hash));
+    return digest;
 }
 
 }  // namespace md5_reference

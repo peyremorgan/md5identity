@@ -44,12 +44,12 @@ int main() {
 
     for (const Md5Vector& vector : reference_vectors) {
         const InputCandidate input = candidate_from_text(vector.text);
-        const Digest expected = digest_from_hex32(vector.digest_hex);
-        const Digest actual = md5_reference::md5_digest(input);
-        ok &= check(same_digest(expected, actual),
+        const InputCandidate expected = hash_from_hex32(vector.digest_hex);
+        const InputCandidate actual = md5_reference::md5_digest(input);
+        ok &= check(same_hash(expected, actual),
                     "Reference digest mismatch for payload: " + vector.text +
                         " expected=" + vector.digest_hex +
-                        " actual=" + digest_to_hex32(actual));
+                        " actual=" + hash_to_hex32(actual));
     }
 
     const std::vector<Md5Vector> rfc_vectors = {
@@ -65,19 +65,19 @@ int main() {
     };
 
     for (const Md5Vector& vector : rfc_vectors) {
-        const Digest expected = digest_from_hex32(vector.digest_hex);
-        const Digest actual = md5_reference::md5_digest(vector.text);
-        ok &= check(same_digest(expected, actual),
+        const InputCandidate expected = hash_from_hex32(vector.digest_hex);
+        const InputCandidate actual = md5_reference::md5_digest(vector.text);
+        ok &= check(same_hash(expected, actual),
                     "RFC vector mismatch for payload: " + vector.text +
                         " expected=" + vector.digest_hex +
-                        " actual=" + digest_to_hex32(actual));
+                        " actual=" + hash_to_hex32(actual));
     }
 
     const InputCandidate generated = make_sequential_candidate(0x1234abcd55aaeeffULL);
     ok &= check(input_candidate_to_string32(generated) == "00000000000000001234abcd55aaeeff",
                 "Sequential candidate formatting mismatch");
 
-    const std::vector<InputCandidate> gpu_inputs = {
+    std::vector<InputCandidate> gpu_inputs = {
         candidate_from_text("00000000000000000000000000000000"),
         candidate_from_text("00000000000000000000000000000001"),
         candidate_from_text("abcdefghijklmnopqrstuvwxyzABCDEF"),
@@ -93,17 +93,25 @@ int main() {
         make_sequential_candidate(0x123456789abcdef3ULL),
     };
 
+    gpu_inputs[0].difficulty = 3;
+    gpu_inputs[1].difficulty = 7;
+
     const Md5RunResult gpu_result = run_md5_kernel(gpu_inputs, 256);
     ok &= check(gpu_result.digests.size() == gpu_inputs.size(), "GPU digest vector size mismatch");
     ok &= check(gpu_result.elapsed_seconds >= 0.0, "GPU elapsed time should be non-negative");
 
     for (std::size_t index = 0; index < gpu_inputs.size(); ++index) {
-        const Digest expected = md5_reference::md5_digest(gpu_inputs[index]);
-        ok &= check(same_digest(expected, gpu_result.digests[index]),
+        const InputCandidate expected = md5_reference::md5_digest(gpu_inputs[index]);
+        ok &= check(same_hash(expected, gpu_result.digests[index]),
                     "GPU digest mismatch at index " + std::to_string(index) +
                         " payload=" + input_candidate_to_string32(gpu_inputs[index]) +
-                        " expected=" + digest_to_hex32(expected) +
-                        " actual=" + digest_to_hex32(gpu_result.digests[index]));
+                        " expected=" + hash_to_hex32(expected) +
+                        " actual=" + hash_to_hex32(gpu_result.digests[index]));
+        ok &= check(input_candidate_to_string32(gpu_result.digests[index]) ==
+                        input_candidate_to_string32(gpu_inputs[index]),
+                    "GPU output text mismatch at index " + std::to_string(index));
+        ok &= check(gpu_result.digests[index].difficulty == gpu_inputs[index].difficulty,
+                    "GPU output difficulty mismatch at index " + std::to_string(index));
     }
 
     const Md5RunResult empty_result = run_md5_kernel({}, 256);
@@ -119,11 +127,11 @@ int main() {
     const Md5RunResult stride_result = run_md5_kernel(stride_inputs, 256);
     ok &= check(stride_result.digests.size() == stride_count, "Stride test digest vector size mismatch");
     for (std::size_t idx = 0; idx < stride_count; ++idx) {
-        const Digest expected = md5_reference::md5_digest(stride_inputs[idx]);
-        ok &= check(same_digest(expected, stride_result.digests[idx]),
+        const InputCandidate expected = md5_reference::md5_digest(stride_inputs[idx]);
+        ok &= check(same_hash(expected, stride_result.digests[idx]),
                     "Stride test digest mismatch at index " + std::to_string(idx) +
-                        " expected=" + digest_to_hex32(expected) +
-                        " actual=" + digest_to_hex32(stride_result.digests[idx]));
+                        " expected=" + hash_to_hex32(expected) +
+                        " actual=" + hash_to_hex32(stride_result.digests[idx]));
     }
 
     CUDA_CHECK(cudaDeviceReset());

@@ -10,14 +10,12 @@
 
 struct alignas(16) InputCandidate {
     char text[32]{};
+    char hash[32]{};
+    char difficulty{};
 };
 
-struct Digest {
-    char text[32]{};
-};
-
-static_assert(sizeof(InputCandidate) == 32, "InputCandidate must remain a 32-byte payload");
-static_assert(sizeof(Digest) == 32, "Digest must remain a 32-byte hex string");
+static_assert(sizeof(InputCandidate) == 80,
+              "InputCandidate must remain a 16-byte aligned record with text/hash/difficulty");
 
 inline InputCandidate input_candidate_from_string32(const std::string& text) {
     if (text.size() != 32) {
@@ -33,22 +31,22 @@ inline std::string input_candidate_to_string32(const InputCandidate& value) {
     return std::string(value.text, sizeof(value.text));
 }
 
-inline Digest digest_from_hex32(const std::string& hex) {
+inline InputCandidate hash_from_hex32(const std::string& hex) {
     if (hex.size() != 32) {
-        throw std::invalid_argument("digest hex string must be 32 characters");
+        throw std::invalid_argument("hash hex string must be 32 characters");
     }
 
-    Digest value{};
-    std::memcpy(value.text, hex.data(), 32);
+    InputCandidate value{};
+    std::memcpy(value.hash, hex.data(), sizeof(value.hash));
     return value;
 }
 
-inline std::string digest_to_hex32(const Digest& value) {
-    return std::string(value.text, sizeof(value.text));
+inline std::string hash_to_hex32(const InputCandidate& value) {
+    return std::string(value.hash, sizeof(value.hash));
 }
 
-inline bool same_digest(const Digest& lhs, const Digest& rhs) {
-    return std::memcmp(lhs.text, rhs.text, sizeof(lhs.text)) == 0;
+inline bool same_hash(const InputCandidate& lhs, const InputCandidate& rhs) {
+    return std::memcmp(lhs.hash, rhs.hash, sizeof(lhs.hash)) == 0;
 }
 
-__global__ void md5_kernel(const InputCandidate* input, Digest* output, std::size_t count);
+__global__ void md5_kernel(const InputCandidate* input, InputCandidate* output, std::size_t count);

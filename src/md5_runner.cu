@@ -26,10 +26,10 @@ Md5RunResult run_md5_kernel(const std::vector<InputCandidate>& input, int thread
     }
 
     InputCandidate* device_input = nullptr;
-    Digest* device_output = nullptr;
+    InputCandidate* device_output = nullptr;
 
     const std::size_t input_byte_count = input.size() * sizeof(InputCandidate);
-    const std::size_t output_byte_count = result.digests.size() * sizeof(Digest);
+    const std::size_t output_byte_count = result.digests.size() * sizeof(InputCandidate);
 
     CUDA_CHECK(cudaMalloc(&device_input, input_byte_count));
     CUDA_CHECK(cudaMalloc(&device_output, output_byte_count));

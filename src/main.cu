@@ -49,20 +49,20 @@ int main(int argc, char** argv) {
     }
 
     Md5RunResult run_result = run_md5_kernel(host_input, threads_per_block);
-    const std::vector<Digest>& host_output = run_result.digests;
+    const std::vector<InputCandidate>& host_output = run_result.digests;
 
     std::size_t verified = 0;
     for (std::size_t i = 0; i < candidate_count; ++i) {
-        const Digest expected = md5_reference::md5_digest(host_input[i]);
-        if (same_digest(expected, host_output[i])) {
+        const InputCandidate expected = md5_reference::md5_digest(host_input[i]);
+        if (same_hash(expected, host_output[i])) {
             ++verified;
             continue;
         }
 
         std::cerr << "Mismatch at index " << i << " for payload "
                   << input_candidate_to_string32(host_input[i]) << "\n";
-        std::cerr << "  expected: " << digest_to_hex32(expected) << "\n";
-        std::cerr << "  actual:   " << digest_to_hex32(host_output[i]) << "\n";
+        std::cerr << "  expected: " << hash_to_hex32(expected) << "\n";
+        std::cerr << "  actual:   " << hash_to_hex32(host_output[i]) << "\n";
         CUDA_CHECK(cudaDeviceReset());
         return 1;
     }
@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
 
     std::cout << "Sample output:\n";
     for (std::size_t i = 0; i < 5 && i < host_output.size(); ++i) {
-        std::cout << "  [" << i << "] " << digest_to_hex32(host_output[i]) << "\n";
+        std::cout << "  [" << i << "] " << hash_to_hex32(host_output[i]) << "\n";
     }
 
     CUDA_CHECK(cudaDeviceReset());
