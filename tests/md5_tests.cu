@@ -30,6 +30,33 @@ bool check(bool condition, const std::string& message) {
     return true;
 }
 
+// Host oracle that mirrors the kernel's difficulty metric: interpret both the
+// text and the hash as 32-char lowercase hex strings (i.e. two 128-bit
+// numbers in big-endian form) and count the number of common leading bits.
+// Returns 128 if the two values are equal. Assumes valid hex; otherwise the
+// result is unspecified but bounded.
+std::uint32_t kernel_common_leading_bits(const Candidate& value) {
+    auto nibble = [](char ch) -> std::uint32_t {
+        const std::uint32_t c = static_cast<unsigned char>(ch);
+        return (c & 0x0fu) + ((c & 0x40u) >> 6) * 9u;
+    };
+    for (std::size_t hex_index = 0; hex_index < 32; ++hex_index) {
+        const std::uint32_t t = nibble(value.text[hex_index]);
+        const std::uint32_t h = nibble(value.hash[hex_index]);
+        const std::uint32_t diff = t ^ h;
+        if (diff != 0u) {
+            std::uint32_t bits = static_cast<std::uint32_t>(hex_index) * 4u;
+            for (int bit = 3; bit >= 0; --bit) {
+                if (((diff >> bit) & 0x1u) != 0u) {
+                    return bits;
+                }
+                ++bits;
+            }
+        }
+    }
+    return 128u;
+}
+
 }  // namespace
 
 int main() {
@@ -117,6 +144,9 @@ int main() {
 
     gpu_inputs[0].difficulty = 3;
     gpu_inputs[1].difficulty = 7;
+    // Saturated floor: difficulty already at the maximum must be preserved
+    // verbatim regardless of how many leading bits the hash happens to share.
+    gpu_inputs[2].difficulty = static_cast<char>(128);
 
     const Md5RunResult gpu_result = run_md5_kernel(gpu_inputs, 256);
     ok &= check(gpu_result.digests.size() == gpu_inputs.size(), "GPU digest vector size mismatch");
@@ -132,8 +162,18 @@ int main() {
         ok &= check(input_candidate_to_string32(gpu_result.digests[index]) ==
                         input_candidate_to_string32(gpu_inputs[index]),
                     "GPU output text mismatch at index " + std::to_string(index));
-        ok &= check(gpu_result.digests[index].difficulty == gpu_inputs[index].difficulty,
-                    "GPU output difficulty mismatch at index " + std::to_string(index));
+        const std::uint32_t score = kernel_common_leading_bits(gpu_result.digests[index]);
+        const std::uint32_t input_floor = static_cast<std::uint8_t>(gpu_inputs[index].difficulty);
+        const std::uint32_t expected_difficulty = score > input_floor ? score : input_floor;
+        const std::uint32_t actual_difficulty =
+            static_cast<std::uint8_t>(gpu_result.digests[index].difficulty);
+        ok &= check(actual_difficulty == expected_difficulty,
+                    "GPU output difficulty mismatch at index " + std::to_string(index) +
+                        " expected=" + std::to_string(expected_difficulty) +
+                        " actual=" + std::to_string(actual_difficulty));
+        ok &= check(actual_difficulty >= input_floor,
+                    "GPU output difficulty regressed below input floor at index " +
+                        std::to_string(index));
     }
 
     const Md5RunResult empty_result = run_md5_kernel({}, 256);

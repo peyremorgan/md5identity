@@ -70,6 +70,37 @@ __device__ __forceinline__ std::uint32_t load_word_le(const char* bytes, int off
            (static_cast<std::uint32_t>(word_bytes[3]) << 24);
 }
 
+// Decode 8 lowercase hex chars (big-endian, MSB first) into a 32-bit word.
+// Branchless nibble decode: digits '0'..'9' (0x30..0x39) and lowercase
+// letters 'a'..'f' (0x61..0x66) both yield the correct value via
+// `(c & 0x0f) + ((c & 0x40) >> 6) * 9`. The expression compiles to a few
+// AND/SHR/IMAD ops with no divergence.
+__device__ __forceinline__ std::uint32_t hex_word_be(const char* bytes) {
+    std::uint32_t word = 0u;
+#pragma unroll
+    for (int i = 0; i < 8; ++i) {
+        const std::uint32_t ch = static_cast<unsigned char>(bytes[i]);
+        const std::uint32_t nibble = (ch & 0x0fu) + ((ch & 0x40u) >> 6) * 9u;
+        word = (word << 4) | nibble;
+    }
+    return word;
+}
+
+// Count common leading bits between two 128-bit values, each laid out as
+// four big-endian 32-bit words (most-significant word first). Early-exits on
+// the first non-zero XOR word, which is the common case at low difficulty.
+__device__ __forceinline__ std::uint32_t common_leading_bits_128(const std::uint32_t lhs[4],
+                                                                 const std::uint32_t rhs[4]) {
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+        const std::uint32_t diff = lhs[i] ^ rhs[i];
+        if (diff != 0u) {
+            return static_cast<std::uint32_t>(i) * 32u + static_cast<std::uint32_t>(__clz(diff));
+        }
+    }
+    return 128u;
+}
+
 __device__ __forceinline__ Candidate md5_digest_fixed32(const Candidate& candidate) {
     std::uint32_t words[16];
 
@@ -128,11 +159,37 @@ __device__ __forceinline__ Candidate md5_digest_fixed32(const Candidate& candida
     c += initial_c;
     d += initial_d;
 
+    // Big-endian view of the 128-bit digest: matches the order the hex string
+    // is written, and matches how `text` is interpreted as a 128-bit number.
+    const std::uint32_t hash_be[4] = {
+        byte_swap32(a),
+        byte_swap32(b),
+        byte_swap32(c),
+        byte_swap32(d),
+    };
+
+    const std::uint32_t text_be[4] = {
+        hex_word_be(candidate.text +  0),
+        hex_word_be(candidate.text +  8),
+        hex_word_be(candidate.text + 16),
+        hex_word_be(candidate.text + 24),
+    };
+
+    const std::uint32_t matching = common_leading_bits_128(text_be, hash_be);
+
     Candidate output = candidate;
-    write_hex_word(output.hash +  0, byte_swap32(a));
-    write_hex_word(output.hash +  8, byte_swap32(b));
-    write_hex_word(output.hash + 16, byte_swap32(c));
-    write_hex_word(output.hash + 24, byte_swap32(d));
+    write_hex_word(output.hash +  0, hash_be[0]);
+    write_hex_word(output.hash +  8, hash_be[1]);
+    write_hex_word(output.hash + 16, hash_be[2]);
+    write_hex_word(output.hash + 24, hash_be[3]);
+
+    // Treat the stored difficulty as unsigned to avoid sign-extension on a
+    // signed `char`. Only raise the score; never lower the input's floor.
+    const std::uint32_t prior = static_cast<std::uint32_t>(
+        static_cast<std::uint8_t>(output.difficulty));
+    if (matching > prior) {
+        output.difficulty = static_cast<char>(matching);
+    }
     return output;
 }
 
