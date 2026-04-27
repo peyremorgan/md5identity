@@ -143,20 +143,21 @@ int main(int argc, char** argv) {
                 : 0.0;
         const MaxDifficultyResult max_result = find_max_difficulty_candidate(host_output);
 
-        std::cout << "Difficulty floor: " << static_cast<unsigned int>(difficulty_floor) << "\n";
         std::cout << "Elapsed kernel time: " << run_result.elapsed_seconds << " s\n";
         std::cout << "Throughput: " << throughput << " candidates/s\n";
 
         if (!max_result.found) {
+            std::cout << "Difficulty: " << static_cast<unsigned int>(difficulty_floor) << "\n";
             std::cout << "No candidates processed\n";
             break;
         }
 
         const bool pass_succeeded = max_result.difficulty > 0u;
         const Candidate& best = host_output[max_result.index];
-        std::cout << "Max difficulty: " << static_cast<unsigned int>(max_result.difficulty)
-                  << " (index " << max_result.index << ")"
-                  << (pass_succeeded ? "" : " [no solution]") << "\n";
+        std::cout << "Difficulty: "
+                  << static_cast<unsigned int>(pass_succeeded ? max_result.difficulty
+                                                              : difficulty_floor)
+                  << "\n";
         std::cout << "Best input text: " << input_candidate_to_string32(best) << "\n";
         std::cout << "Best hash: " << hash_to_hex32(best) << "\n";
 
