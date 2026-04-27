@@ -14,7 +14,7 @@
 
 namespace {
 
-constexpr std::size_t kDefaultCandidateCount = 1u << 20;
+constexpr unsigned int kDefaultCandidateCount = 20u;
 constexpr int kThreadsPerBlock = 256;
 constexpr unsigned int kDefaultDifficulty = 16u;
 constexpr const char* kVersionString = "md5sieve dev";
@@ -28,8 +28,9 @@ void print_usage(const char* program_name) {
     std::cout << "Usage: " << program_name << " [options]\n"
               << "Options:\n"
               << "  -o, --offset <value>      Starting candidate offset (default: 0)\n"
-              << "  -n, --parallel <value>    Number of candidate inputs to hash (default: "
-              << kDefaultCandidateCount << ")\n"
+              << "  -n, --parallel <value>    Candidate count as power-of-two exponent (default: "
+              << kDefaultCandidateCount << ", meaning " << (1u << kDefaultCandidateCount)
+              << " candidates)\n"
               << "  -d, --difficulty <value>  Match difficulty in common leading bits, 1..128"
               << " (default: " << kDefaultDifficulty << ")\n"
               << "  -i, --iterations <value>  Outer iterations to run (default: infinite)\n"
@@ -60,6 +61,15 @@ bool parse_size_arg(const char* value_text, std::size_t& value) {
     return true;
 }
 
+bool parse_exponent_arg(const char* value_text, unsigned int& value) {
+    std::uint64_t parsed = 0;
+    if (!parse_u64_arg(value_text, parsed) || parsed > 63u) {
+        return false;
+    }
+    value = static_cast<unsigned int>(parsed);
+    return true;
+}
+
 bool parse_difficulty_arg(const char* value_text, unsigned int& value) {
     char* parse_end = nullptr;
     const unsigned long parsed = std::strtoul(value_text, &parse_end, 0);
@@ -76,7 +86,7 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, on_sigint);
 
     std::uint64_t offset = 0;
-    std::size_t candidate_count = kDefaultCandidateCount;
+    unsigned int candidate_exponent = kDefaultCandidateCount;
     unsigned int difficulty = kDefaultDifficulty;
     std::size_t outer_iterations = 0;
     bool has_iteration_limit = false;
@@ -105,8 +115,8 @@ int main(int argc, char** argv) {
         }
 
         if (arg == "-n" || arg == "--parallel") {
-            if (index + 1 >= argc || !parse_size_arg(argv[index + 1], candidate_count)) {
-                std::cerr << "Invalid candidate_count: "
+            if (index + 1 >= argc || !parse_exponent_arg(argv[index + 1], candidate_exponent)) {
+                std::cerr << "Invalid parallel exponent (must be 0..63): "
                           << ((index + 1 < argc) ? argv[index + 1] : "<missing>") << "\n";
                 return 1;
             }
@@ -140,6 +150,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    const std::size_t candidate_count = static_cast<std::size_t>(1) << candidate_exponent;
     std::vector<Candidate> host_input(candidate_count);
 
     std::uint64_t value = offset;
@@ -151,7 +162,7 @@ int main(int argc, char** argv) {
     std::uint8_t difficulty_floor = static_cast<std::uint8_t>(difficulty);
     const std::vector<Candidate> initial_input = host_input;
     double total_elapsed_seconds = 0.0;
-    constexpr int kStatusLineCount = 5;
+    constexpr int kStatusLineCount = 4;
     bool status_block_written = false;
     std::string best_input_line = "<none>";
     std::string best_hash_line = "<none>";
@@ -162,8 +173,7 @@ int main(int argc, char** argv) {
               << "VRAM estimate: " << vram_mib << " MiB\n"
               << std::flush;
 
-    auto write_status_block = [&](unsigned int difficulty_value, double elapsed_seconds,
-                                  const char* status_text) {
+    auto write_status_block = [&](unsigned int difficulty_value, double elapsed_seconds) {
         if (status_block_written) {
             std::cout << "\x1b[" << kStatusLineCount << "A";
         }
@@ -172,13 +182,12 @@ int main(int argc, char** argv) {
                   << "\x1b[2K\rElapsed kernel time: " << elapsed_seconds << " s\n"
                   << "\x1b[2K\rBest input: " << best_input_line << "\n"
                   << "\x1b[2K\rBest hash:  " << best_hash_line << "\n"
-                  << "\x1b[2K\rStatus: " << status_text << "\n"
                   << std::flush;
 
         status_block_written = true;
     };
 
-    write_status_block(static_cast<unsigned int>(difficulty_floor), 0.0, "starting...");
+    write_status_block(static_cast<unsigned int>(difficulty_floor), 0.0);
 
     for (std::size_t pass = 0;
          !g_stop_requested && (!has_iteration_limit || pass < outer_iterations);
@@ -191,7 +200,7 @@ int main(int argc, char** argv) {
 
         if (!max_result.found) {
             write_status_block(static_cast<unsigned int>(difficulty_floor),
-                               run_result.elapsed_seconds, "no candidates");
+                               run_result.elapsed_seconds);
             break;
         }
 
@@ -204,8 +213,7 @@ int main(int argc, char** argv) {
 
         write_status_block(
             static_cast<unsigned int>(pass_succeeded ? max_result.difficulty : difficulty_floor),
-            run_result.elapsed_seconds,
-            pass_succeeded ? "candidate found" : "no candidate found; reset inputs");
+            run_result.elapsed_seconds);
 
         const bool has_next_iteration =
             !g_stop_requested && (!has_iteration_limit || (pass + 1) < outer_iterations);
