@@ -148,7 +148,6 @@ int main(int argc, char** argv) {
 
         if (!max_result.found) {
             std::cout << "Difficulty: " << static_cast<unsigned int>(difficulty_floor) << "\n";
-            std::cout << "No candidates processed\n";
             break;
         }
 
