@@ -1,4 +1,6 @@
 #include "cuda_utils.cuh"
+#include "md5_reference.hpp"
+#include "md5_runner.hpp"
 #include "sieve.cuh"
 
 #include <cuda_runtime.h>
@@ -9,34 +11,18 @@
 #include <iostream>
 #include <vector>
 
-namespace {
-
-Candidate make_sequential_candidate(std::uint64_t value) {
-    Candidate candidate{};
-    candidate.x = 0u;
-    candidate.y = 0u;
-    candidate.z = static_cast<std::uint32_t>((value >> 32) & 0xffffffffULL);
-    candidate.w = static_cast<std::uint32_t>(value & 0xffffffffULL);
-    return candidate;
-}
-
-bool same_candidate(const Candidate& lhs, const Candidate& rhs) {
-    return lhs.x == rhs.x && lhs.y == rhs.y && lhs.z == rhs.z && lhs.w == rhs.w;
-}
-
-}  // namespace
-
 int main(int argc, char** argv) {
-    constexpr std::size_t candidate_count = 1u << 20;
+    constexpr std::size_t default_candidate_count = 1u << 20;
     constexpr int threads_per_block = 256;
 
     std::uint64_t offset = 0;
-    if (argc > 2) {
-        std::cerr << "Usage: " << argv[0] << " [offset]\n";
+    std::size_t candidate_count = default_candidate_count;
+    if (argc > 3) {
+        std::cerr << "Usage: " << argv[0] << " [offset] [candidate_count]\n";
         return 1;
     }
 
-    if (argc == 2) {
+    if (argc >= 2) {
         char* parse_end = nullptr;
         offset = std::strtoull(argv[1], &parse_end, 0);
         if (parse_end == argv[1] || *parse_end != '\0') {
@@ -45,55 +31,53 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::vector<Candidate> host_input(candidate_count);
-    std::vector<Candidate> host_output(candidate_count);
+    if (argc == 3) {
+        char* parse_end = nullptr;
+        const unsigned long long parsed_count = std::strtoull(argv[2], &parse_end, 0);
+        if (parse_end == argv[2] || *parse_end != '\0' || parsed_count == 0u) {
+            std::cerr << "Invalid candidate_count: " << argv[2] << "\n";
+            return 1;
+        }
+        candidate_count = static_cast<std::size_t>(parsed_count);
+    }
+
+    std::vector<InputCandidate> host_input(candidate_count);
 
     std::uint64_t value = offset;
     for (std::size_t i = 0; i < candidate_count; ++i, ++value) {
         host_input[i] = make_sequential_candidate(value);
     }
 
-    Candidate* device_input = nullptr;
-    Candidate* device_output = nullptr;
-
-    std::size_t byte_count = candidate_count * sizeof(Candidate);
-    CUDA_CHECK(cudaMalloc(&device_input, byte_count));
-    CUDA_CHECK(cudaMalloc(&device_output, byte_count));
-
-    CUDA_CHECK(cudaMemcpy(device_input, host_input.data(), byte_count, cudaMemcpyHostToDevice));
-
-    int block_count = static_cast<int>((candidate_count + threads_per_block - 1) / threads_per_block);
-
-    auto start = std::chrono::steady_clock::now();
-    identity_kernel<<<block_count, threads_per_block>>>(device_input, device_output, candidate_count);
-    CUDA_CHECK(cudaGetLastError());
-    CUDA_CHECK(cudaDeviceSynchronize());
-    auto end = std::chrono::steady_clock::now();
-
-    CUDA_CHECK(cudaMemcpy(host_output.data(), device_output, byte_count, cudaMemcpyDeviceToHost));
+    Md5RunResult run_result = run_md5_kernel(host_input, threads_per_block);
+    const std::vector<Digest>& host_output = run_result.digests;
 
     std::size_t verified = 0;
     for (std::size_t i = 0; i < candidate_count; ++i) {
-        if (same_candidate(host_input[i], host_output[i])) {
+        const Digest expected = md5_reference::md5_digest(host_input[i]);
+        if (same_digest(expected, host_output[i])) {
             ++verified;
+            continue;
         }
+
+        std::cerr << "Mismatch at index " << i << " for payload "
+                  << input_candidate_to_string32(host_input[i]) << "\n";
+        std::cerr << "  expected: " << digest_to_hex32(expected) << "\n";
+        std::cerr << "  actual:   " << digest_to_hex32(host_output[i]) << "\n";
+        CUDA_CHECK(cudaDeviceReset());
+        return 1;
     }
 
-    std::chrono::duration<double> elapsed = end - start;
-    double throughput = static_cast<double>(candidate_count) / elapsed.count();
+    const double throughput = static_cast<double>(candidate_count) / run_result.elapsed_seconds;
 
-    std::cout << "OK: " << verified << "/" << candidate_count << " candidates round-tripped\n";
-    std::cout << "Elapsed kernel time: " << elapsed.count() << " s\n";
+    std::cout << "OK: " << verified << "/" << candidate_count << " digests validated\n";
+    std::cout << "Elapsed kernel time: " << run_result.elapsed_seconds << " s\n";
     std::cout << "Throughput: " << throughput << " candidates/s\n";
 
     std::cout << "Sample output:\n";
     for (std::size_t i = 0; i < 5 && i < host_output.size(); ++i) {
-        std::cout << "  [" << i << "] " << candidate_to_hex32(host_output[i]) << "\n";
+        std::cout << "  [" << i << "] " << digest_to_hex32(host_output[i]) << "\n";
     }
 
-    CUDA_CHECK(cudaFree(device_input));
-    CUDA_CHECK(cudaFree(device_output));
     CUDA_CHECK(cudaDeviceReset());
-
     return (verified == candidate_count) ? 0 : 1;
 }
