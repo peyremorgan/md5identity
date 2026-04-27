@@ -143,7 +143,6 @@ int main(int argc, char** argv) {
                 : 0.0;
         const MaxDifficultyResult max_result = find_max_difficulty_candidate(host_output);
 
-        std::cout << "Pass " << (pass + 1) << "/" << kOuterCpuPasses << "\n";
         std::cout << "Difficulty floor: " << static_cast<unsigned int>(difficulty_floor) << "\n";
         std::cout << "Elapsed kernel time: " << run_result.elapsed_seconds << " s\n";
         std::cout << "Throughput: " << throughput << " candidates/s\n";
