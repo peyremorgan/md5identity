@@ -5,9 +5,9 @@
 
 #include <cuda_runtime.h>
 
-#include <chrono>
-#include <cstdlib>
+#include <csignal>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -17,8 +17,12 @@ namespace {
 constexpr std::size_t kDefaultCandidateCount = 1u << 20;
 constexpr int kThreadsPerBlock = 256;
 constexpr unsigned int kDefaultDifficulty = 16u;
-constexpr int kOuterCpuPasses = 10;
 constexpr const char* kVersionString = "md5sieve dev";
+volatile std::sig_atomic_t g_stop_requested = 0;
+
+void on_sigint(int) {
+    g_stop_requested = 1;
+}
 
 void print_usage(const char* program_name) {
     std::cout << "Usage: " << program_name << " [options]\n"
@@ -28,6 +32,7 @@ void print_usage(const char* program_name) {
               << kDefaultCandidateCount << ")\n"
               << "  -d, --difficulty <value>  Match difficulty in common leading bits, 1..128"
               << " (default: " << kDefaultDifficulty << ")\n"
+              << "  -i, --iterations <value>  Outer iterations to run (default: infinite)\n"
               << "      --help                Show this help message\n"
               << "      --version             Show version information\n";
 }
@@ -68,9 +73,13 @@ bool parse_difficulty_arg(const char* value_text, unsigned int& value) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::signal(SIGINT, on_sigint);
+
     std::uint64_t offset = 0;
     std::size_t candidate_count = kDefaultCandidateCount;
     unsigned int difficulty = kDefaultDifficulty;
+    std::size_t outer_iterations = 0;
+    bool has_iteration_limit = false;
 
     for (int index = 1; index < argc; ++index) {
         const std::string arg = argv[index];
@@ -115,6 +124,17 @@ int main(int argc, char** argv) {
             continue;
         }
 
+        if (arg == "-i" || arg == "--iterations") {
+            if (index + 1 >= argc || !parse_size_arg(argv[index + 1], outer_iterations)) {
+                std::cerr << "Invalid iterations: "
+                          << ((index + 1 < argc) ? argv[index + 1] : "<missing>") << "\n";
+                return 1;
+            }
+            has_iteration_limit = true;
+            ++index;
+            continue;
+        }
+
         std::cerr << "Unknown argument: " << arg << "\n";
         print_usage(argv[0]);
         return 1;
@@ -153,7 +173,9 @@ int main(int argc, char** argv) {
         status_block_written = true;
     };
 
-    for (int pass = 0; pass < kOuterCpuPasses; ++pass) {
+    for (std::size_t pass = 0;
+         !g_stop_requested && (!has_iteration_limit || pass < outer_iterations);
+         ++pass) {
         Md5RunResult run_result = run_md5_kernel(host_input, kThreadsPerBlock);
         const std::vector<Candidate>& host_output = run_result.digests;
         total_elapsed_seconds += run_result.elapsed_seconds;
@@ -182,7 +204,9 @@ int main(int argc, char** argv) {
             run_result.elapsed_seconds, throughput,
             pass_succeeded ? "candidate found" : "no candidate found; reset inputs");
 
-        if (pass + 1 < kOuterCpuPasses) {
+        const bool has_next_iteration =
+            !g_stop_requested && (!has_iteration_limit || (pass + 1) < outer_iterations);
+        if (has_next_iteration) {
             if (pass_succeeded) {
                 difficulty_floor = next_difficulty_floor(max_result.difficulty);
                 host_input = run_result.digests;
