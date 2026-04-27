@@ -151,20 +151,19 @@ int main(int argc, char** argv) {
     std::uint8_t difficulty_floor = static_cast<std::uint8_t>(difficulty);
     const std::vector<Candidate> initial_input = host_input;
     double total_elapsed_seconds = 0.0;
-    constexpr int kStatusLineCount = 6;
+    constexpr int kStatusLineCount = 5;
     bool status_block_written = false;
     std::string best_input_line = "<none>";
     std::string best_hash_line = "<none>";
 
     auto write_status_block = [&](unsigned int difficulty_value, double elapsed_seconds,
-                                  double candidates_per_second, const char* status_text) {
+                                  const char* status_text) {
         if (status_block_written) {
             std::cout << "\x1b[" << kStatusLineCount << "A";
         }
 
         std::cout << "\x1b[2K\rDifficulty: " << difficulty_value << "\n"
                   << "\x1b[2K\rElapsed kernel time: " << elapsed_seconds << " s\n"
-                  << "\x1b[2K\rThroughput: " << candidates_per_second << " candidates/s\n"
                   << "\x1b[2K\rBest input: " << best_input_line << "\n"
                   << "\x1b[2K\rBest hash:  " << best_hash_line << "\n"
                   << "\x1b[2K\rStatus: " << status_text << "\n"
@@ -180,15 +179,11 @@ int main(int argc, char** argv) {
         const std::vector<Candidate>& host_output = run_result.digests;
         total_elapsed_seconds += run_result.elapsed_seconds;
 
-        const double throughput =
-            (run_result.elapsed_seconds > 0.0)
-                ? static_cast<double>(candidate_count) / run_result.elapsed_seconds
-                : 0.0;
         const MaxDifficultyResult max_result = find_max_difficulty_candidate(host_output);
 
         if (!max_result.found) {
             write_status_block(static_cast<unsigned int>(difficulty_floor),
-                               run_result.elapsed_seconds, throughput, "no candidates");
+                               run_result.elapsed_seconds, "no candidates");
             break;
         }
 
@@ -201,7 +196,7 @@ int main(int argc, char** argv) {
 
         write_status_block(
             static_cast<unsigned int>(pass_succeeded ? max_result.difficulty : difficulty_floor),
-            run_result.elapsed_seconds, throughput,
+            run_result.elapsed_seconds,
             pass_succeeded ? "candidate found" : "no candidate found; reset inputs");
 
         const bool has_next_iteration =
