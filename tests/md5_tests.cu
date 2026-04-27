@@ -1,6 +1,7 @@
 #include "cuda_utils.cuh"
 #include "md5_reference.hpp"
 #include "md5_runner.hpp"
+#include "post_process.hpp"
 #include "sieve.cuh"
 
 #include <cuda_runtime.h>
@@ -125,6 +126,21 @@ int main() {
     three_bit_match.difficulty = static_cast<char>(4);
     ok &= check(!candidate_is_match(three_bit_match),
                 "Three-bit prefix should not satisfy difficulty 4");
+
+    const MaxDifficultyResult empty_max = find_max_difficulty_candidate({});
+    ok &= check(!empty_max.found, "Empty difficulty scan should not report a candidate");
+
+    std::vector<Candidate> difficulty_probe(4);
+    difficulty_probe[0].difficulty = static_cast<char>(3);
+    difficulty_probe[1].difficulty = static_cast<char>(17);
+    difficulty_probe[2].difficulty = static_cast<char>(8);
+    difficulty_probe[3].difficulty = static_cast<char>(17);
+    const MaxDifficultyResult max_probe = find_max_difficulty_candidate(difficulty_probe);
+    ok &= check(max_probe.found, "Non-empty difficulty scan should report a candidate");
+    ok &= check(max_probe.index == 1u,
+                "Difficulty scan should return first index with maximum value");
+    ok &= check(max_probe.difficulty == 17u,
+                "Difficulty scan should report the maximum difficulty value");
 
     std::vector<Candidate> gpu_inputs = {
         candidate_from_text("00000000000000000000000000000000"),

@@ -1,6 +1,6 @@
 #include "cuda_utils.cuh"
-#include "md5_reference.hpp"
 #include "md5_runner.hpp"
+#include "post_process.hpp"
 #include "sieve.cuh"
 
 #include <cuda_runtime.h>
@@ -130,38 +130,26 @@ int main(int argc, char** argv) {
     Md5RunResult run_result = run_md5_kernel(host_input, kThreadsPerBlock);
     const std::vector<Candidate>& host_output = run_result.digests;
 
-    std::size_t verified = 0;
-    std::size_t matches = 0;
-    for (std::size_t i = 0; i < candidate_count; ++i) {
-        const Candidate expected = md5_reference::md5_digest(host_input[i]);
-        if (same_hash(expected, host_output[i])) {
-            ++verified;
-            if (candidate_is_match(host_output[i])) {
-                ++matches;
-            }
-            continue;
-        }
+    const double throughput =
+        (run_result.elapsed_seconds > 0.0)
+            ? static_cast<double>(candidate_count) / run_result.elapsed_seconds
+            : 0.0;
+    const MaxDifficultyResult max_result = find_max_difficulty_candidate(host_output);
 
-        std::cerr << "Mismatch at index " << i << " for payload "
-                  << input_candidate_to_string32(host_input[i]) << "\n";
-        std::cerr << "  expected: " << hash_to_hex32(expected) << "\n";
-        std::cerr << "  actual:   " << hash_to_hex32(host_output[i]) << "\n";
-        CUDA_CHECK(cudaDeviceReset());
-        return 1;
-    }
-
-    const double throughput = static_cast<double>(candidate_count) / run_result.elapsed_seconds;
-
-    std::cout << "OK: " << verified << "/" << candidate_count << " digests validated\n";
-    std::cout << "Matches at difficulty " << difficulty << ": " << matches << "\n";
+    std::cout << "Difficulty floor: " << difficulty << "\n";
     std::cout << "Elapsed kernel time: " << run_result.elapsed_seconds << " s\n";
     std::cout << "Throughput: " << throughput << " candidates/s\n";
 
-    std::cout << "Sample output:\n";
-    for (std::size_t i = 0; i < 5 && i < host_output.size(); ++i) {
-        std::cout << "  [" << i << "] " << hash_to_hex32(host_output[i]) << "\n";
+    if (max_result.found) {
+        const Candidate& best = host_output[max_result.index];
+        std::cout << "Max difficulty: " << static_cast<unsigned int>(max_result.difficulty)
+                  << " (index " << max_result.index << ")\n";
+        std::cout << "Best input text: " << input_candidate_to_string32(best) << "\n";
+        std::cout << "Best hash: " << hash_to_hex32(best) << "\n";
+    } else {
+        std::cout << "No candidates processed\n";
     }
 
     CUDA_CHECK(cudaDeviceReset());
-    return (verified == candidate_count) ? 0 : 1;
+    return 0;
 }
