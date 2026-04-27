@@ -4,6 +4,7 @@
 #include <cuda_runtime.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <cstdint>
 #include <iostream>
 #include <vector>
@@ -25,15 +26,30 @@ bool same_candidate(const Candidate& lhs, const Candidate& rhs) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     constexpr std::size_t candidate_count = 1u << 20;
     constexpr int threads_per_block = 256;
+
+    std::uint64_t offset = 0;
+    if (argc > 2) {
+        std::cerr << "Usage: " << argv[0] << " [offset]\n";
+        return 1;
+    }
+
+    if (argc == 2) {
+        char* parse_end = nullptr;
+        offset = std::strtoull(argv[1], &parse_end, 0);
+        if (parse_end == argv[1] || *parse_end != '\0') {
+            std::cerr << "Invalid offset: " << argv[1] << "\n";
+            return 1;
+        }
+    }
 
     std::vector<Candidate> host_input(candidate_count);
     std::vector<Candidate> host_output(candidate_count);
 
     for (std::size_t i = 0; i < candidate_count; ++i) {
-        host_input[i] = make_sequential_candidate(static_cast<std::uint64_t>(i));
+        host_input[i] = make_sequential_candidate(offset + static_cast<std::uint64_t>(i));
     }
 
     Candidate* device_input = nullptr;
