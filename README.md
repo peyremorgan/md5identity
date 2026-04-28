@@ -10,6 +10,8 @@ This toy project is an attempt at solving the [md5(x)=x challenge](https://www.o
 - C++ compiler with C++17 support
 - A CUDA-capable GPU (compute capability 5.0 or higher)
 
+A devcontainer configuration is included in this repository. You can use VS Code with the Dev Containers extension to build and run this project in a containerized environment with all dependencies pre-configured.
+
 ## Building
 
 ### Using Make (recommended)
