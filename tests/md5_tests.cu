@@ -8,6 +8,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -174,6 +175,13 @@ int main() {
                 "Next difficulty floor should reach max at 127");
     ok &= check(next_difficulty_floor(128u) == 128u,
                 "Next difficulty floor should clamp at max");
+
+    ok &= check(display_iteration_from_pass(0u) == 1u,
+                "Display iteration should be 1-based for pass 0");
+    ok &= check(
+        display_iteration_from_pass(std::numeric_limits<std::size_t>::max() - 1u) ==
+            std::numeric_limits<std::size_t>::max(),
+        "Display iteration should increment pass without overflow at boundary");
 
     std::vector<Candidate> floor_update(3);
     floor_update[0].difficulty = static_cast<char>(1);

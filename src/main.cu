@@ -190,7 +190,7 @@ int main(int argc, char** argv) {
     std::uint8_t difficulty_floor = static_cast<std::uint8_t>(difficulty);
     std::vector<Candidate> initial_input(host_input, host_input + candidate_count);
     double total_elapsed_seconds = 0.0;
-    constexpr int kStatusLineCount = 5;
+    constexpr int kStatusLineCount = 6;
     bool status_block_written = false;
     std::string best_input_line = "<none>";
     std::string best_hash_line = "<none>";
@@ -201,7 +201,8 @@ int main(int argc, char** argv) {
               << "VRAM estimate: " << vram_mib << " MiB\n"
               << std::flush;
 
-    auto write_status_block = [&](unsigned int difficulty_value, double elapsed_seconds) {
+    auto write_status_block = [&](std::size_t iteration_value, unsigned int difficulty_value,
+                                  double elapsed_seconds) {
         if (status_block_written) {
             std::cout << "\x1b[" << kStatusLineCount << "A";
         }
@@ -212,7 +213,8 @@ int main(int argc, char** argv) {
                                ? (hashes / elapsed_seconds) / 1.0e6
                                : 0.0;
 
-        std::cout << "\x1b[2K\rDifficulty: " << difficulty_value << "\n"
+        std::cout << "\x1b[2K\rIteration: " << iteration_value << "\n"
+              << "\x1b[2K\rDifficulty: " << difficulty_value << "\n"
                   << "\x1b[2K\rElapsed kernel time: " << elapsed_seconds << " s ("
                   << mhs << " MH/s upper bound)\n"
                   << "\x1b[2K\rBest input: " << best_input_line << "\n"
@@ -223,11 +225,12 @@ int main(int argc, char** argv) {
         status_block_written = true;
     };
 
-    write_status_block(static_cast<unsigned int>(difficulty_floor), 0.0);
+    write_status_block(0u, static_cast<unsigned int>(difficulty_floor), 0.0);
 
     for (std::size_t pass = 0;
          !g_stop_requested && (!has_iteration_limit || pass < outer_iterations);
          ++pass) {
+        const std::size_t iteration_value = display_iteration_from_pass(pass);
         const double elapsed_seconds = runner.run(candidate_count);
         const Candidate* const host_output = runner.host_output();
         total_elapsed_seconds += elapsed_seconds;
@@ -236,7 +239,8 @@ int main(int argc, char** argv) {
             find_max_difficulty_candidate(host_output, candidate_count);
 
         if (!max_result.found) {
-            write_status_block(static_cast<unsigned int>(difficulty_floor),
+            write_status_block(iteration_value,
+                               static_cast<unsigned int>(difficulty_floor),
                                elapsed_seconds);
             break;
         }
@@ -249,6 +253,7 @@ int main(int argc, char** argv) {
         }
 
         write_status_block(
+            iteration_value,
             static_cast<unsigned int>(pass_succeeded ? max_result.difficulty : difficulty_floor),
             elapsed_seconds);
 

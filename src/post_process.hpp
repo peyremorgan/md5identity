@@ -48,6 +48,10 @@ inline std::uint8_t next_difficulty_floor(std::uint8_t best_difficulty) {
     return kMaxDifficultyBits;
 }
 
+inline std::size_t display_iteration_from_pass(std::size_t pass) {
+    return pass + 1u;
+}
+
 inline void set_all_candidate_difficulties(Candidate* candidates, std::size_t count,
                                            std::uint8_t difficulty) {
     for (std::size_t i = 0; i < count; ++i) {
